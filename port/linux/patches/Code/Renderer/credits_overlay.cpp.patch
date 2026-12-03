@@ -1,11 +1,15 @@
 --- a/credits_overlay.cpp
 +++ b/credits_overlay.cpp
-@@ -776,8 +776,6 @@
+@@ -781,12 +781,6 @@
+     CFont::RenderFontBuffer();
+     if (TheCamera.m_WideScreenOn)
          TheCamera.DrawBordersForWideScreen();
-     CWidgetButtonSkipCutscene *pWidgetButtonSkipCutscene =
-         (CWidgetButtonSkipCutscene *)CTouchInterface::GetWidget(CTouchInterface::WIDGET_SKIP_CUTSCENE);
--    if (pWidgetButtonSkipCutscene)
+-    // the original's block is declared at TouchInterface.h:524, a macro there (its name unconfirmed)
+-    if (CWidgetButtonSkipCutscene *pWidgetButtonSkipCutscene =
+-            (CWidgetButtonSkipCutscene *)CTouchInterface::GetWidget(CTouchInterface::WIDGET_SKIP_CUTSCENE))
+-    {
 -        pWidgetButtonSkipCutscene->RenderExplicitly();
-     if (RsGlobal.screenHeight + PixelsDown - PixelsScrolled < -10.0f)
+-    }
+     // done once the last line has scrolled off the top
+     if (RsGlobal.screenHeight + PixelsDown - PixelsScrolled < CREDITS_END_MARGIN)
          bCreditsGoing = false;
- }
