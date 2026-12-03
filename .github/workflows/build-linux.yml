@@ -13,6 +13,8 @@ jobs:
           persist-credentials: false
       - uses: cachix/install-nix-action@v30
       - name: Configure and build
+        env:
+          NIX_PATH: nixpkgs=https://github.com/cachix/devenv-nixpkgs/archive/760b85220489f69855e6df78a6d1dad5873f8bf6.tar.gz
         run: |
           nix-shell port/linux/shell.nix --run '
             cmake -S port/linux -B build/linux -G Ninja &&
