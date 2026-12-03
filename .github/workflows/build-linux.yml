@@ -1,0 +1,28 @@
+name: build-linux
+on:
+  workflow_dispatch:
+env:
+  NIX_BUILD_SHELL: bash
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@v30
+      - name: Configure and build
+        run: |
+          nix-shell port/linux/shell.nix --run '
+            cmake -S port/linux -B build/linux -G Ninja &&
+            ninja -C build/linux
+          '
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gtasa-linux
+          path: |
+            build/linux/gtasa
+            build/linux/CMakeFiles/CMakeError.log
+          if-no-files-found: warn
