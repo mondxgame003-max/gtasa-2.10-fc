@@ -17,14 +17,24 @@ jobs:
           NIX_PATH: nixpkgs=https://github.com/cachix/devenv-nixpkgs/archive/760b85220489f69855e6df78a6d1dad5873f8bf6.tar.gz
         run: |
           nix-shell port/linux/shell.nix --run '
+            set -o pipefail
             cmake -S port/linux -B build/linux -G Ninja &&
-            ninja -C build/linux
+            ninja -k 0 -C build/linux 2>&1 | tee build.log
           '
+      - name: Error summary
+        if: always()
+        run: |
+          {
+            echo "### Compile errors"
+            echo '```'
+            grep -E "error:" build.log | sed "s#/home/runner/work/[^/]*/[^/]*/##" | sort | uniq -c | sort -rn | head -40
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY" || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: gtasa-linux
           path: |
             build/linux/gtasa
-            build/linux/CMakeFiles/CMakeError.log
+            build.log
           if-no-files-found: warn
