@@ -206,9 +206,7 @@ jobs:
             -include ${ROOT}/port/linux/include/gtasa_linux_compat.h)
           target_compile_definitions(main PRIVATE GTASA_LINUX PNG_ARM_NEON_OPT=0)
           target_link_libraries(main PRIVATE SDL2 OpenAL GLESv2 EGL android log m dl)
-
-          set_property(SOURCE ${ROOT}/src/RWMBR/SDK/tool/png/rtpng.cpp APPEND PROPERTY COMPILE_OPTIONS
-                       -include ${ROOT}/port/linux/include/rtpng_compat.h)
+          
           EOF
           find "$P" -type f | grep -v '/org/libsdl/' | sort
 
