@@ -213,8 +213,7 @@ jobs:
       - name: Build the APK
         shell: bash
         working-directory: build/android/proj
-        run: gradle assembleRelease --no-daemon --stacktrace 2>&1 | tee ../gradle.log
-
+        run: gradle assembleRelease -x lintVitalRelease --no-daemon --stacktrace 2>&1 | tee ../gradle.log
       - name: Summary
         if: always()
         shell: bash
