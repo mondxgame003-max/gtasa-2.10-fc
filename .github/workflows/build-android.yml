@@ -46,12 +46,16 @@ jobs:
                   s = s.replace(old, new)
               p.write_text(s)
 
-          # window: fullscreen, so SDL hides the status and navigation bars (immersive)
+          # window: fullscreen, so SDL hides the status and navigation bars (immersive); landscape only (SDL's own orientation
+          # logic overrides the manifest when the window is resizable and no hint is set)
           # touch: the port reads 5 fingers instead of 2
           five = ", ".join(["{-1, -1, OSPS_ButtonUp}"] * 5)
           edit("port/linux/platform/SDL.cpp", [
               ("SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE);",
                "SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_FULLSCREEN);"),
+              ("    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);",
+               '    SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");\n'
+               "    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);"),
               ("#define TOUCH_POINTERS 2", "#define TOUCH_POINTERS 5"),
               ("{{-1, -1, OSPS_ButtonUp}, {-1, -1, OSPS_ButtonUp}};", "{" + five + "};"),
           ])
@@ -322,7 +326,7 @@ jobs:
             -include ${ROOT}/port/linux/include/gtasa_linux_compat.h)
           target_compile_definitions(main PRIVATE GTASA_LINUX GTASA_TOUCH_SCREEN PNG_ARM_NEON_OPT=0)
           target_link_libraries(main PRIVATE SDL2 OpenAL GLESv2 EGL android log m dl)
-          
+
           EOF
           find "$P" -type f | grep -v '/org/libsdl/' | sort
 
