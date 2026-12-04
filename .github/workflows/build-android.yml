@@ -79,7 +79,7 @@ jobs:
           android {
               namespace 'com.gtasa.mp'
               compileSdk 34
-              ndkPath System.getenv('ANDROID_NDK_LATEST_HOME') ?: System.getenv('ANDROID_NDK_ROOT')
+              ndkVersion = new File(System.getenv('ANDROID_NDK_ROOT') ?: System.getenv('ANDROID_NDK_LATEST_HOME')).name
               defaultConfig {
                   applicationId 'com.gtasa.mp'
                   minSdk 21
