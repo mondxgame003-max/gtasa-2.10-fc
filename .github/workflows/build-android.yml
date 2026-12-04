@@ -1,0 +1,393 @@
+name: build-android
+on:
+  workflow_dispatch:
+env:
+  GTASA_ROOT: ${{ github.workspace }}
+  WORK: ${{ github.workspace }}/build/android
+  DEPS_DIR: ${{ github.workspace }}/build/android/deps
+  UNITS_CMAKE: ${{ github.workspace }}/build/android/units.cmake
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Fetch SDL2 and OpenAL Soft
+        run: |
+          mkdir -p "$DEPS_DIR"
+          cd "$DEPS_DIR"
+          curl -fsSL https://github.com/libsdl-org/SDL/releases/download/release-2.30.9/SDL2-2.30.9.tar.gz | tar xz
+          curl -fsSL https://github.com/kcat/openal-soft/archive/refs/tags/1.23.1.tar.gz | tar xz
+          mv SDL2-2.30.9 SDL2
+          mv openal-soft-1.23.1 openal-soft
+          ls
+
+      - name: Game tweaks (fullscreen, 5 touch points)
+        run: |
+          python3 - <<'EOF'
+          import pathlib, os
+          root = pathlib.Path(os.environ["GTASA_ROOT"])
+
+          def edit(rel, pairs):
+              p = root / rel
+              s = p.read_text()
+              for old, new in pairs:
+                  assert s.count(old) == 1, (rel, old, s.count(old))
+                  s = s.replace(old, new)
+              p.write_text(s)
+
+          # window: fullscreen, so SDL hides the status and navigation bars (immersive); landscape only (SDL's own orientation
+          # logic overrides the manifest when the window is resizable and no hint is set)
+          # touch: the port reads 5 fingers instead of 2
+          five = ", ".join(["{-1, -1, OSPS_ButtonUp}"] * 5)
+          edit("port/linux/platform/SDL.cpp", [
+              ("SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE);",
+               "SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_FULLSCREEN);"),
+              ("    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);",
+               '    SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");\n'
+               "    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);"),
+              ("#define TOUCH_POINTERS 2", "#define TOUCH_POINTERS 5"),
+              ("{{-1, -1, OSPS_ButtonUp}, {-1, -1, OSPS_ButtonUp}};", "{" + five + "};"),
+          ])
+
+          # the game's own input layer: 5 pointers instead of the first two (this build only; the matching build is untouched)
+          edit("src/OSWrapper/OS_BASE/LIB/LIBInput.cpp", [
+              ("ButtonContainer<3> pointers[4];", "ButtonContainer<3> pointers[5];"),
+              ("for (unsigned int i = 0; i < 4; i++)\n    {\n        testIndex = i;\n        pointers[i].Update(clear);",
+               "for (unsigned int i = 0; i < 5; i++)\n    {\n        testIndex = i;\n        pointers[i].Update(clear);"),
+              ("    if (deviceIndex < 2)\n    {\n        *x = pointers[deviceIndex].curX;",
+               "    if (deviceIndex < 5)\n    {\n        *x = pointers[deviceIndex].curX;"),
+              ("if (deviceIndex > 1 || buttonIndex > 2)", "if (deviceIndex > 4 || buttonIndex > 2)"),
+              ("    if (deviceIndex > 1)\n        return 0.0f;", "    if (deviceIndex > 4)\n        return 0.0f;"),
+              ("for (unsigned int i = 0; i < 4; i++)\n        pointers[i].doubleClickDelay = seconds;",
+               "for (unsigned int i = 0; i < 5; i++)\n        pointers[i].doubleClickDelay = seconds;"),
+              ("if (deviceIndex <= 1 && buttonIndex <= 2)", "if (deviceIndex <= 4 && buttonIndex <= 2)"),
+          ])
+          edit("src/Code/FrontEnd/TouchInterface.h", [
+              ("#define MAX_TOUCHES 4", "#define MAX_TOUCHES 5"),
+          ])
+          edit("src/Code/FrontEnd/TouchInterface.cpp", [
+              ("int CTouchInterface::m_nMaxTouches = 4;", "int CTouchInterface::m_nMaxTouches = 5;"),
+              ("CMaths::Min(OS_PointerGetNumber(), 4.0f)", "CMaths::Min(OS_PointerGetNumber(), 5.0f)"),
+          ])
+          EOF
+
+      - name: Prepare the sources (Android data path, unit list)
+        run: |
+          python3 - <<'EOF'
+          import pathlib, os
+          p = pathlib.Path(os.environ["GTASA_ROOT"]) / "port/linux/platform/SDL.cpp"
+          s = p.read_text()
+          for old, new in [('getenv("GTASA_DATA")', 'GameDataRoot()'),
+                           ('getenv("XDG_DATA_HOME")', 'GameDataRoot()')]:
+              assert old in s, old
+              s = s.replace(old, new)
+          # forward stdout/stderr to logcat (tag GTASA-out) so the port's fprintf messages are visible
+          helper = r'''#include <android/log.h>
+          #include <pthread.h>
+          #include <unistd.h>
+          #include <errno.h>
+          #include <string.h>
+          static int gLogPipe[2];
+          static void *LogPumpThread(void *)
+          {
+              char buf[1024];
+              ssize_t n;
+              while ((n = read(gLogPipe[0], buf, sizeof(buf) - 1)) > 0)
+              {
+                  buf[n] = 0;
+                  __android_log_write(ANDROID_LOG_ERROR, "GTASA-out", buf);
+              }
+              return 0;
+          }
+          // game data lives in the app's own folder (Android/data/<package>/files), so uninstalling the app removes it;
+          // the old /storage/emulated/0/GTASA folder is still used if that is where the assets are
+          static const char *GameDataRoot()
+          {
+              static char appDir[512];
+              static char appAssets[640];
+              const char *ext = SDL_AndroidGetExternalStoragePath();
+              if (ext)
+              {
+                  snprintf(appDir, sizeof(appDir), "%s", ext);
+                  snprintf(appAssets, sizeof(appAssets), "%s/assets", ext);
+                  if (access(appAssets, F_OK) == 0)
+                      return appDir;
+                  if (access("/storage/emulated/0/GTASA/assets", F_OK) == 0)
+                      return "/storage/emulated/0/GTASA";
+                  return appDir;
+              }
+              return "/storage/emulated/0/GTASA";
+          }
+          static void StartLogBridge()
+          {
+              setvbuf(stdout, 0, _IONBF, 0);
+              setvbuf(stderr, 0, _IONBF, 0);
+              if (pipe(gLogPipe) != 0)
+                  return;
+              dup2(gLogPipe[1], 1);
+              dup2(gLogPipe[1], 2);
+              pthread_t t;
+              pthread_create(&t, 0, LogPumpThread, 0);
+              pthread_detach(t);
+          }
+          '''
+          anchor = "int main(int argc, char **argv)\n{\n"
+          assert anchor in s, "main anchor"
+          s = s.replace(anchor, helper + "\n" + anchor + "    StartLogBridge();\n    fprintf(stderr, \"GTASA main() started\\n\");\n")
+          chdir_old = "    if (chdir(root ? root : \"gamedata\") != 0)\n    {\n"
+          assert chdir_old in s, "chdir anchor"
+          s = s.replace(chdir_old, chdir_old + "        fprintf(stderr, \"chdir failed: errno=%d (%s)\\n\", errno, strerror(errno));\n")
+          p.write_text(s)
+          EOF
+          mkdir -p "$WORK/units"
+          python3 -B port/linux/units.py "$GTASA_ROOT" "$WORK/units" > "$UNITS_CMAKE"
+          grep -c '^  "' "$UNITS_CMAKE"
+
+      - name: Generate the Gradle project
+        run: |
+          P="$WORK/proj"
+          mkdir -p "$P/app/src/main/cpp" "$P/app/src/main/java/com/flowlauncher/studio" "$P/app/src/main/java/org/libsdl/app"
+          cp "$DEPS_DIR"/SDL2/android-project/app/src/main/java/org/libsdl/app/*.java "$P/app/src/main/java/org/libsdl/app/"
+
+          cat > "$P/settings.gradle" <<'EOF'
+          pluginManagement {
+              repositories { google(); mavenCentral(); gradlePluginPortal() }
+          }
+          dependencyResolutionManagement {
+              repositories { google(); mavenCentral() }
+          }
+          rootProject.name = 'gtasa'
+          include ':app'
+          EOF
+
+          cat > "$P/build.gradle" <<'EOF'
+          plugins { id 'com.android.application' version '8.7.3' apply false }
+          EOF
+
+          cat > "$P/gradle.properties" <<'EOF'
+          org.gradle.jvmargs=-Xmx4g
+          android.nonTransitiveRClass=true
+          EOF
+
+          cat > "$P/app/build.gradle" <<'EOF'
+          plugins { id 'com.android.application' }
+          android {
+              namespace 'com.flowlauncher.studio'
+              compileSdk 34
+              ndkVersion = new File(System.getenv('ANDROID_NDK_ROOT') ?: System.getenv('ANDROID_NDK_LATEST_HOME')).name
+              defaultConfig {
+                  applicationId 'com.flowlauncher.studio'
+                  minSdk 21
+                  targetSdk 29
+                  versionCode 1
+                  versionName '0.1'
+                  ndk { abiFilters 'armeabi-v7a' }
+                  externalNativeBuild {
+                      cmake {
+                          arguments "-DANDROID_STL=c++_shared",
+                                    "-DGTASA_ROOT=${System.getenv('GTASA_ROOT')}",
+                                    "-DDEPS_DIR=${System.getenv('DEPS_DIR')}",
+                                    "-DUNITS_CMAKE=${System.getenv('UNITS_CMAKE')}"
+                      }
+                  }
+              }
+              externalNativeBuild {
+                  cmake { path 'src/main/cpp/CMakeLists.txt' }
+              }
+              buildTypes {
+                  release {
+                      minifyEnabled false
+                      signingConfig signingConfigs.debug
+                  }
+              }
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
+          EOF
+
+          cat > "$P/app/src/main/AndroidManifest.xml" <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-feature android:glEsVersion="0x00020000" android:required="true" />
+              <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+              <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+              <application
+                  android:label="Flow Launcher"
+                  android:allowBackup="false"
+                  android:requestLegacyExternalStorage="true"
+                  android:hardwareAccelerated="true">
+                  <activity
+                      android:name="com.flowlauncher.studio.MainActivity"
+                      android:exported="true"
+                      android:launchMode="singleTask"
+                      android:screenOrientation="sensorLandscape"
+                      android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|uiMode|navigation"
+                      android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          # app icon: flow_icon.png (or any PNG) at the repo root, resized for every density
+          ICON="$GTASA_ROOT/flow_icon.png"
+          [ -f "$ICON" ] || ICON=$(ls "$GTASA_ROOT"/*.png 2>/dev/null | head -n 1)
+          if [ -n "$ICON" ] && [ -f "$ICON" ]; then
+            command -v magick >/dev/null || command -v convert >/dev/null || sudo apt-get install -y imagemagick
+            IM=$(command -v magick || command -v convert)
+            for d in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
+              mkdir -p "$P/app/src/main/res/mipmap-${d%%:*}"
+              $IM "$ICON" -resize "${d##*:}x${d##*:}" "$P/app/src/main/res/mipmap-${d%%:*}/ic_launcher.png"
+            done
+            sed -i 's#android:label="Flow Launcher"#android:label="Flow Launcher" android:icon="@mipmap/ic_launcher"#' "$P/app/src/main/AndroidManifest.xml"
+            echo "icon: $ICON"
+          else
+            echo "no icon found: put a PNG at the repo root"
+          fi
+
+          cat > "$P/app/src/main/java/com/flowlauncher/studio/MainActivity.java" <<'EOF'
+          package com.flowlauncher.studio;
+
+          import android.Manifest;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.view.View;
+          import android.view.WindowManager;
+          import org.libsdl.app.SDLActivity;
+
+          public class MainActivity extends SDLActivity {
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  // save the previous run's logcat to <app files>/last_log.txt (open the game again after a crash)
+                  try {
+                      Process p = Runtime.getRuntime().exec(
+                          new String[] {"logcat", "-d", "-t", "4000", "-v", "threadtime"});
+                      java.io.InputStream in = p.getInputStream();
+                      java.io.File dir = getExternalFilesDir(null);
+                      java.io.FileOutputStream out = new java.io.FileOutputStream(
+                          new java.io.File(dir, "last_log.txt"));
+                      byte[] buf = new byte[8192];
+                      int n;
+                      while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                      out.close();
+                  } catch (Throwable t) { }
+                  getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                  if (Build.VERSION.SDK_INT >= 28) {
+                      getWindow().getAttributes().layoutInDisplayCutoutMode =
+                          WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                  }
+                  if (Build.VERSION.SDK_INT >= 23) {
+                      requestPermissions(new String[] {
+                          Manifest.permission.READ_EXTERNAL_STORAGE,
+                          Manifest.permission.WRITE_EXTERNAL_STORAGE }, 1);
+                  }
+                  super.onCreate(savedInstanceState);
+              }
+
+              @Override
+              public void onWindowFocusChanged(boolean hasFocus) {
+                  super.onWindowFocusChanged(hasFocus);
+                  if (hasFocus) {
+                      getWindow().getDecorView().setSystemUiVisibility(
+                          View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                          | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                          | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                          | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                          | View.SYSTEM_UI_FLAG_FULLSCREEN
+                          | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+                  }
+              }
+          }
+          EOF
+
+          cat > "$P/app/src/main/cpp/CMakeLists.txt" <<'EOF'
+          cmake_minimum_required(VERSION 3.16)
+          project(gtasa-android C CXX)
+
+          set(CMAKE_CXX_STANDARD 14)
+          set(CMAKE_CXX_EXTENSIONS ON)
+          if(NOT CMAKE_BUILD_TYPE)
+            set(CMAKE_BUILD_TYPE Release)
+          endif()
+
+          # SDL2 (shared, with its Java glue copied into the project)
+          set(SDL_SHARED ON CACHE BOOL "" FORCE)
+          set(SDL_STATIC OFF CACHE BOOL "" FORCE)
+          set(SDL_TEST OFF CACHE BOOL "" FORCE)
+          add_subdirectory(${DEPS_DIR}/SDL2 SDL2-build)
+
+          # OpenAL Soft, static, with its OpenSL ES backend
+          set(LIBTYPE STATIC CACHE STRING "" FORCE)
+          set(ALSOFT_UTILS OFF CACHE BOOL "" FORCE)
+          set(ALSOFT_EXAMPLES OFF CACHE BOOL "" FORCE)
+          set(ALSOFT_TESTS OFF CACHE BOOL "" FORCE)
+          set(ALSOFT_INSTALL OFF CACHE BOOL "" FORCE)
+          set(ALSOFT_REQUIRE_OPENSL ON CACHE BOOL "" FORCE)
+          add_subdirectory(${DEPS_DIR}/openal-soft openal-build)
+
+          set(ROOT ${GTASA_ROOT})
+          include(${UNITS_CMAKE})
+
+          # SDLActivity loads libmain.so and calls SDL_main (the port's main())
+          add_library(main SHARED ${GAME_SOURCES}
+            ${ROOT}/port/linux/platform/OSWrapperLinux.cpp
+            ${ROOT}/port/linux/platform/Input.cpp
+            ${ROOT}/port/linux/platform/Stubs.cpp)
+
+          target_include_directories(main PRIVATE
+            ${ROOT}/src ${ROOT}/src/OSWrapper ${ROOT}/src/OSWrapper/OS_AND/BUILD/jnilibs
+            ${ROOT}/thirdparty/nvidia-tegra ${ROOT}/thirdparty ${ROOT}/thirdparty/jpeg-6b
+            ${ROOT}/thirdparty/zlib-1.1.3 ${ROOT}/thirdparty/libpng-1.6.34 ${ROOT}/thirdparty/mpg123-1.13.3/Mobile)
+
+          target_compile_options(main PRIVATE
+            -fno-strict-aliasing -fno-math-errno -w
+            -include ${ROOT}/port/linux/include/gtasa_linux_compat.h)
+          target_compile_definitions(main PRIVATE GTASA_LINUX GTASA_TOUCH_SCREEN PNG_ARM_NEON_OPT=0)
+          target_link_libraries(main PRIVATE SDL2 OpenAL GLESv2 EGL android log m dl)
+          
+          EOF
+          find "$P" -type f | grep -v '/org/libsdl/' | sort
+
+      - name: Build the APK
+        shell: bash
+        working-directory: build/android/proj
+        run: gradle assembleRelease -x lintVitalRelease --no-daemon --stacktrace 2>&1 | tee ../gradle.log
+      - name: Summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### Errors"
+            echo '```'
+            grep -E "error:|undefined (reference|symbol)|What went wrong|Execution failed|FAILED" -A2 build/android/gradle.log | sed "s#$GITHUB_WORKSPACE/##g" | head -60
+            echo '```'
+            echo "### Game data"
+            echo "Game data goes in Android/data/com.flowlauncher.studio/files/ (removed when the app is uninstalled). The old /storage/emulated/0/GTASA folder still works if that is where your assets are."
+          } >> "$GITHUB_STEP_SUMMARY" || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gtasa-android
+          path: |
+            build/android/proj/app/build/outputs/apk/release/*.apk
+            build/android/gradle.log
+          if-no-files-found: warn
