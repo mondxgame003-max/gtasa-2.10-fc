@@ -110,6 +110,8 @@ jobs:
               }
               return 0;
           }
+          // mod/flownet/flow_net.cpp: reads connect.cfg in the data folder and asks every server listed in it
+          void FlowNetStart(const char *dataDir);
           // game data lives only in the app's own folder (Android/data/<package>/files), so uninstalling the app removes it
           static const char *GameDataRoot()
           {
@@ -140,7 +142,8 @@ jobs:
                    "            fprintf(stderr, \"MISSING game data: %s (copy the game files into this folder)\\n\", chk);\n"
                    "            return 1;\n"
                    "        }\n"
-                   "    }\n")
+                   "    }\n"
+                   "    FlowNetStart(GameDataRoot());\n")
           s = s.replace(anchor, helper + "\n" + anchor + "    StartLogBridge();\n    fprintf(stderr, \"GTASA main() started\\n\");\n" + check)
           chdir_old = "    if (chdir(root ? root : \"gamedata\") != 0)\n    {\n"
           assert chdir_old in s, "chdir anchor"
@@ -338,7 +341,8 @@ jobs:
           add_library(main SHARED ${GAME_SOURCES}
             ${ROOT}/port/linux/platform/OSWrapperLinux.cpp
             ${ROOT}/port/linux/platform/Input.cpp
-            ${ROOT}/port/linux/platform/Stubs.cpp)
+            ${ROOT}/port/linux/platform/Stubs.cpp
+            ${ROOT}/mod/flownet/flow_net.cpp)
 
           target_include_directories(main PRIVATE
             ${ROOT}/src ${ROOT}/src/OSWrapper ${ROOT}/src/OSWrapper/OS_AND/BUILD/jnilibs
@@ -350,7 +354,7 @@ jobs:
             -include ${ROOT}/port/linux/include/gtasa_linux_compat.h)
           target_compile_definitions(main PRIVATE GTASA_LINUX GTASA_TOUCH_SCREEN PNG_ARM_NEON_OPT=0)
           target_link_libraries(main PRIVATE SDL2 OpenAL GLESv2 EGL android log m dl)
-          
+
           EOF
           find "$P" -type f | grep -v '/org/libsdl/' | sort
 
@@ -368,7 +372,7 @@ jobs:
             grep -E "error:|undefined (reference|symbol)|What went wrong|Execution failed|FAILED" -A2 build/android/gradle.log | sed "s#$GITHUB_WORKSPACE/##g" | head -60
             echo '```'
             echo "### Game data"
-            echo "Game data goes in Android/data/com.flowsa.launcher/files/ (assets, gtasa, ...). It is removed when the app is uninstalled. After a crash, open the app again and read files/last_log.txt."
+            echo "Game data goes in Android/data/com.flowsa.launcher/files/ (assets, gtasa, ...). It is removed when the app is uninstalled. connect.cfg (server list) is created there on the first run; server_status.txt shows what each server answered. After a crash, open the app again and read files/last_log.txt."
           } >> "$GITHUB_STEP_SUMMARY" || true
 
       - uses: actions/upload-artifact@v4
