@@ -1,5 +1,6 @@
 #include "flowui_game.h"
 #include <chrono>
+#include <cstdio>
 #include <cstring>
 #include <sys/stat.h>
 #ifdef __APPLE__
@@ -44,7 +45,8 @@ int FlowUI_MakeDirs(const char *path) {
 void FlowUI_Init(const char *cfgPath) {
     if (g) return;
     g = new Ctx;
-    if (!g->font.Load(flowui::kFontData) || !g->renderer.Init(&g->font)) return;
+    if (!g->font.Load(flowui::kFontData)) { fprintf(stderr, "FlowUI: font load failed\n"); return; }
+    if (!g->renderer.Init(&g->font)) { fprintf(stderr, "FlowUI: GL setup failed\n"); return; }
     int w, h; std::vector<unsigned char> px;
     if (flowui::DecodePng(flowui::kBgPng, flowui::kBgPngSize, w, h, px)) g->app.SetBackground(g->renderer.CreateTexture(px.data(), w, h));
     if (cfgPath) g->app.SetConfigPath(cfgPath);
