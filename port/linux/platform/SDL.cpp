@@ -727,6 +727,7 @@ static void RunFlowLauncher()
 #else
     std::string dir = "./assets/SAMP";  // main() has already changed into the game data folder
 #endif
+    fprintf(stderr, "FlowUI: launcher starting, config dir %s\n", dir.c_str());
     NVEventEGLInit();
     SDL_GL_MakeCurrent(Window, Context);
     bool vsync = SDL_GL_SetSwapInterval(1) == 0;
@@ -736,6 +737,13 @@ static void RunFlowLauncher()
     FlowUI_SetKeyboardLift(1);
 #endif
     FlowUI_Show(1);
+    if (!FlowUI_Active())  // font / shader setup failed (see the FlowUI lines above): start the game without the launcher
+    {
+        fprintf(stderr, "FlowUI: not active, skipping the launcher\n");
+        SDL_GL_MakeCurrent(Window, NULL);
+        return;
+    }
+    fprintf(stderr, "FlowUI: launcher shown\n");
 
     bool keyboard = false, launched = false, online = false, fingerDown = false;
     SDL_FingerID finger = 0;
@@ -822,6 +830,7 @@ static void RunFlowLauncher()
         }
         if (launched) frames++;
     }
+    fprintf(stderr, "FlowUI: PLAY pressed (%s)\n", online ? "online" : "offline");
     if (keyboard) SDL_StopTextInput();
     FlowUI_Shutdown();
     SDL_GL_MakeCurrent(Window, NULL);
