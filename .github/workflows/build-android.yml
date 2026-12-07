@@ -147,8 +147,7 @@ jobs:
                    "            fprintf(stderr, \"MISSING game data: %s (copy the game files into this folder)\\n\", chk);\n"
                    "            return 1;\n"
                    "        }\n"
-                   "    }\n"
-                   "    FlowNetStart(GameDataRoot());\n")
+                   "    }\n")
           s = s.replace(anchor, helper + "\n" + anchor + "    StartLogBridge();\n    fprintf(stderr, \"GTASA main() started\\n\");\n" + check)
           chdir_old = "    if (chdir(root ? root : \"gamedata\") != 0)\n    {\n"
           assert chdir_old in s, "chdir anchor"
@@ -346,17 +345,19 @@ jobs:
           add_library(main SHARED ${GAME_SOURCES}
             ${ROOT}/port/linux/platform/OSWrapperLinux.cpp
             ${ROOT}/port/linux/platform/Input.cpp
-            ${ROOT}/port/linux/platform/Stubs.cpp)
+            ${ROOT}/port/linux/platform/Stubs.cpp
+            ${ROOT}/mod/flowui/flowui.cpp ${ROOT}/mod/flowui/flowui_text.cpp ${ROOT}/mod/flowui/flowui_gles2.cpp
+            ${ROOT}/mod/flowui/flowui_game.cpp ${ROOT}/mod/flowui/png_mini.cpp ${ROOT}/mod/flowui/flow_assets.cpp)
 
           target_include_directories(main PRIVATE
-            ${ROOT}/src ${ROOT}/src/OSWrapper ${ROOT}/src/OSWrapper/OS_AND/BUILD/jnilibs
+            ${ROOT}/mod/flowui ${ROOT}/src ${ROOT}/src/OSWrapper ${ROOT}/src/OSWrapper/OS_AND/BUILD/jnilibs
             ${ROOT}/thirdparty/nvidia-tegra ${ROOT}/thirdparty ${ROOT}/thirdparty/jpeg-6b
             ${ROOT}/thirdparty/zlib-1.1.3 ${ROOT}/thirdparty/libpng-1.6.34 ${ROOT}/thirdparty/mpg123-1.13.3/Mobile)
 
           target_compile_options(main PRIVATE
             -fno-strict-aliasing -fno-math-errno -w
             -include ${ROOT}/port/linux/include/gtasa_linux_compat.h)
-          target_compile_definitions(main PRIVATE GTASA_LINUX GTASA_TOUCH_SCREEN PNG_ARM_NEON_OPT=0)
+          target_compile_definitions(main PRIVATE GTASA_LINUX GTASA_TOUCH_SCREEN PNG_ARM_NEON_OPT=0 GTASA_FLOWUI GTASA_FLOWNET)
           # network library: its own shared library with hidden symbols, so its RakNet code cannot clash with the game's code
           file(GLOB FLOWNET_RAKNET_SOURCES ${ROOT}/mod/flownet/raknet/*.cpp ${ROOT}/mod/flownet/raknet/SAMP/*.cpp)
           add_library(flownet SHARED ${ROOT}/mod/flownet/flow_net.cpp ${FLOWNET_RAKNET_SOURCES})
