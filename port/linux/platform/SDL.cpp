@@ -717,6 +717,20 @@ void nvGetSystemCapabilities(NvSysCaps *syscaps, bool getGLESFeatures)
 }
 
 #ifdef GTASA_FLOWUI
+// The launcher polls SDL events itself, so the window-size event the game waits for is gone by the time the game starts.
+// The game's startup event reads windowSize[], so give it the real drawable size (else it renders in a 1280x720 corner).
+static void FlowUIPublishWindowSize()
+{
+    int dw = 0, dh = 0;
+    SDL_GL_GetDrawableSize(Window, &dw, &dh);
+    if (dw > 0 && dh > 0)
+    {
+        windowSize[0] = dw;
+        windowSize[1] = dh;
+    }
+    fprintf(stderr, "FlowUI: window size for the game %dx%d\n", windowSize[0], windowSize[1]);
+}
+
 // The launcher (mod/flowui): runs on this thread before the game starts, until PLAY. It shares the window and GL context
 // the game uses afterwards. connect.cfg lives in <app files>/assets/SAMP/ (libflownet reads it, so online starts it after).
 static void RunFlowLauncher()
@@ -740,6 +754,7 @@ static void RunFlowLauncher()
     if (!FlowUI_Active())  // font / shader setup failed (see the FlowUI lines above): start the game without the launcher
     {
         fprintf(stderr, "FlowUI: not active, skipping the launcher\n");
+        FlowUIPublishWindowSize();
         SDL_GL_MakeCurrent(Window, NULL);
         return;
     }
@@ -833,6 +848,7 @@ static void RunFlowLauncher()
     fprintf(stderr, "FlowUI: PLAY pressed (%s)\n", online ? "online" : "offline");
     if (keyboard) SDL_StopTextInput();
     FlowUI_Shutdown();
+    FlowUIPublishWindowSize();
     SDL_GL_MakeCurrent(Window, NULL);
 #ifdef GTASA_FLOWNET
     if (online)
