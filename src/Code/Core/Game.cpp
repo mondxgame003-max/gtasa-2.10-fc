@@ -676,6 +676,40 @@ static void FlowBridgeProcess()
     const float speedA[3] = {mv.x, mv.y, mv.z};
     FlowNetSetOnFoot(lr, ud, keys, posA, quat, (int)ped->GetHealth(), (int)ped->m_nArmour, (int)ped->m_nCurrentWeapon, 0, speedA);
 }
+
+// Online mode: once the server spawned us the single-player world is switched off (no scripts, no traffic, no pedestrians,
+// no police). The server owns the world; other players and vehicles come from it.
+static bool FlowOnlineNow()
+{
+    return FlowNetIsSpawned() != 0;
+}
+
+static void FlowOnlineKeep()
+{
+    static bool wasOnline = false;
+    const bool online = FlowOnlineNow();
+    if (online && !wasOnline)
+    {
+        CPopulation::RemoveAllRandomPeds();
+        CWorld::ClearCarsFromArea(-4000.0f, -4000.0f, -1000.0f, 4000.0f, 4000.0f, 2000.0f);
+    }
+    wasOnline = online;
+    if (!online)
+        return;
+    CPopulation::PedDensityMultiplier = 0.0f;
+    CPopulation::m_bDontCreateRandomCops = true;
+    CPopulation::m_bDontCreateRandomGangMembers = true;
+    CCarCtrl::CarDensityMultiplier = 0.0f;
+    CTrain::bDisableRandomTrains = true;
+    CPlayerPed *ped = FindPlayerPed(-1);
+    if (ped && FindPlayerWanted(-1))
+        FindPlayerWanted(-1)->SetWantedLevel(0);
+}
+#else
+static inline bool FlowOnlineNow()
+{
+    return false;
+}
 #endif
 
 void CGame::Process()
@@ -716,13 +750,15 @@ void CGame::Process()
 
         CWeather::Update();
 
-        CTheScripts::Process();
+        if (!FlowOnlineNow())
+            CTheScripts::Process();
 
         CCollision::Update();
 
         ThePaths.UpdateStreaming(false);
 
-        CTrain::UpdateTrains();
+        if (!FlowOnlineNow())
+            CTrain::UpdateTrains();
 
         CHeli::UpdateHelis();
         CDarkel::Update();
@@ -752,7 +788,7 @@ void CGame::Process()
 
         CWeapon::UpdateWeapons();
 
-        if (!CCutsceneMgr::IsCutsceneRunning())
+        if (!CCutsceneMgr::IsCutsceneRunning() && !FlowOnlineNow())
             CTheCarGenerators::Process();
 
         CCranes::UpdateCranes();
@@ -767,6 +803,7 @@ void CGame::Process()
         CWorld::Process();
 #ifdef GTASA_FLOWNET
         FlowBridgeProcess();
+        FlowOnlineKeep();
 #endif
 
         static int eOldMode = -1;
@@ -842,8 +879,11 @@ void CGame::Process()
 
         CCullZones::Update();
 
-        CGameLogic::Update();
-        CGangWars::Update();
+        if (!FlowOnlineNow())
+        {
+            CGameLogic::Update();
+            CGangWars::Update();
+        }
 
         CConversations::Update();
         CPedToPlayerConversations::Update();
@@ -859,10 +899,11 @@ void CGame::Process()
 
         CCustomBuildingRenderer::Update();
 
-        if (millisecondTimer < 4)
+        if (millisecondTimer < 4 && !FlowOnlineNow())
             CCarCtrl::GenerateRandomCars();
 
-        CRoadBlocks::GenerateRoadBlocks();
+        if (!FlowOnlineNow())
+            CRoadBlocks::GenerateRoadBlocks();
         CCarCtrl::RemoveDistantCars();
         CCarCtrl::RemoveCarsIfThePoolGetsFull();
 
