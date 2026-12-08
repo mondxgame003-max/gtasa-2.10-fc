@@ -124,6 +124,7 @@ int FlowUI_WantsPointer(float x, float y) {
 void FlowUI_TextInput(const char *u) { FLOCK; if (!g || !g->ready) return; if (g->app.LauncherVisible() || g->app.DialogActive()) g->app.TextInput(u); else g->chat.TextInput(u); }
 void FlowUI_Key(int k) { FLOCK; if (!g || !g->ready) return; if (g->app.LauncherVisible() || g->app.DialogActive()) g->app.KeyDown((flowui::Key)k); else g->chat.KeyDown((flowui::Key)k); }
 int FlowUI_Active(void) { FLOCK; return g && g->ready && (g->app.LauncherVisible() || g->app.DialogActive() || g->chat.InputOpen()); }
+int FlowUI_ChatOpen(void) { FLOCK; if (!g || !g->ready || !g->chat.Online() || g->chat.InputOpen() || g->app.LauncherVisible() || g->app.DialogActive()) return 0; g->chat.Open(); return 1; }
 int FlowUI_WantsKeyboard(void) { FLOCK; return g && g->ready && (g->app.WantsKeyboard() || g->chat.InputOpen()); }
 
 int FlowUI_TakeLaunch(int *online, char *name, int nameLen, char *host, int hostLen, int *port) {

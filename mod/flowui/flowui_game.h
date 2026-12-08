@@ -24,6 +24,7 @@ void FlowUI_ChatSetOnline(int on);                  // show the chat lines and t
 void FlowUI_ChatAdd(int kind, unsigned rgb, const char *name, const char *utf8);  // kind 0 player chat, 1 server message
 int  FlowUI_TakeChatSend(char *utf8, int len);      // 1 once per message the player sent
 void FlowUI_CloseDialog(void);                     // closes the open dialog without a result (server sent dialog id -1)
+int  FlowUI_ChatOpen(void);                        // PC: the T key; opens the message box, 1 when it opened (in a server, no dialog open)
 int  FlowUI_IsReady(void);                          // 1 once FlowUI_Init succeeded
 int  FlowUI_TakeDialogResult(int *id, int *button, int *listIndex, char *text, int textLen);  // 1 once after a dialog closes
 #ifdef __cplusplus

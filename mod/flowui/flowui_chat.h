@@ -19,6 +19,7 @@ public:
     void Update(float dt);
     void Draw(Renderer &r);
     bool Visible() const { return online_ || fade_.cur > 0.01f; }
+    bool Online() const { return online_; }
     bool InputOpen() const { return open_; }          // keys and text belong to the panel
     bool HitTest(float px, float py) const;           // pixels: is there a button / the box under this point
     bool Pointer(int action, float px, float py);     // 0 down, 1 move, 2 up (pixels); true when consumed
