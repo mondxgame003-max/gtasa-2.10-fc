@@ -19,6 +19,8 @@ int  FlowUI_TakeLaunch(int *online, char *name, int nameLen, char *host, int hos
 void FlowUI_Show(int visible);                      // show / hide the launcher
 void FlowUI_SetStatus(const char *utf8);            // line under the logo, "" restores the default
 void FlowUI_ShowDialog(int id, int style, const char *title, const char *body, const char *btn1, const char *btn2);
+void FlowUI_CloseDialog(void);                     // closes the open dialog without a result (server sent dialog id -1)
+int  FlowUI_IsReady(void);                          // 1 once FlowUI_Init succeeded
 int  FlowUI_TakeDialogResult(int *id, int *button, int *listIndex, char *text, int textLen);  // 1 once after a dialog closes
 #ifdef __cplusplus
 }

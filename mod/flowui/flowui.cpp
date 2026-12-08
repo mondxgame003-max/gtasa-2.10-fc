@@ -162,6 +162,7 @@ bool App::Load() {
         else if (k == "lang") settings.lang = (v == "en") ? "en" : "th";
         else if (k == "mode") settings.online = (v != "offline");
         else if (k == "active") active = v;
+        else if (k == "address") {}  // written by Save() for libflownet; the launcher uses its own field
         else if (k.compare(0, 7, "server.") == 0) { servers[k.substr(7)] = v; order.push_back(k.substr(7)); }
         else if (k.compare(0, 9, "password.") == 0) passwords_[k.substr(9)] = v;
         else kept_.push_back(line);
@@ -184,7 +185,7 @@ bool App::Save() {
     for (const SavedServer &s : settings.saved) if (s.address == addrF_.text) active = KeyOf(s.address);
     f << "# Flow Launcher settings (also read by libflownet)\n"
       << "name=" << settings.name << "\nlang=" << settings.lang << "\nmode=" << (settings.online ? "online" : "offline")
-      << "\nactive=" << active << "\n";
+      << "\nactive=" << active << "\naddress=" << addrF_.text << "\n";
     for (const SavedServer &s : settings.saved) f << "server." << KeyOf(s.address) << "=" << s.address << "\n";
     for (std::map<std::string, std::string>::const_iterator it = passwords_.begin(); it != passwords_.end(); ++it)
         f << "password." << it->first << "=" << it->second << "\n";

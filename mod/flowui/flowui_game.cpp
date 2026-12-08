@@ -2,6 +2,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <mutex>
 #include <sys/stat.h>
 #ifdef __APPLE__
 #include <OpenGLES/ES2/gl.h>
@@ -29,6 +30,8 @@ struct Ctx {
     std::chrono::steady_clock::time_point last;
 };
 Ctx *g = nullptr;
+std::recursive_mutex gMu;  // the game feeds input from its event thread, the frame hook renders on the GL thread
+#define FLOCK std::lock_guard<std::recursive_mutex> lk_(gMu)
 void Copy(const std::string &s, char *dst, int n) { if (dst && n > 0) { strncpy(dst, s.c_str(), n - 1); dst[n - 1] = 0; } }
 }  // namespace
 
@@ -45,6 +48,7 @@ int FlowUI_MakeDirs(const char *path) {
 }
 
 void FlowUI_Init(const char *cfgPath) {
+    FLOCK;
     if (g) return;
     g = new Ctx;
     if (!g->font.Load(flowui::kFontData)) { fprintf(stderr, "FlowUI: font load failed\n"); return; }
@@ -66,9 +70,10 @@ void FlowUI_Init(const char *cfgPath) {
     g->ready = true;
 }
 
-void FlowUI_Shutdown(void) { if (g) { g->renderer.Shutdown(); delete g; g = nullptr; } }
+void FlowUI_Shutdown(void) { FLOCK; if (g) { g->renderer.Shutdown(); delete g; g = nullptr; } }
 
 void FlowUI_Render(int pxW, int pxH) {
+    FLOCK;
     if (!g || !g->ready || (!g->app.LauncherVisible() && !g->app.DialogActive() && !g->app.IsAnimating())) return;
     std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
     float dt = std::chrono::duration<float>(now - g->last).count();
@@ -89,19 +94,21 @@ void FlowUI_RenderFrame(int pxW, int pxH) {
     glClear(GL_COLOR_BUFFER_BIT);
     FlowUI_Render(pxW, pxH);
 }
-void FlowUI_SetKeyboardLift(int on) { if (g && g->ready) g->app.SetKeyboardLift(on != 0); }
+void FlowUI_SetKeyboardLift(int on) { FLOCK; if (g && g->ready) g->app.SetKeyboardLift(on != 0); }
 
 int FlowUI_Pointer(int action, float x, float y) {
+    FLOCK;
     if (!g || !g->ready || !FlowUI_Active()) return 0;
     if (action == 0) g->app.PointerDown(x, y); else if (action == 1) g->app.PointerMove(x, y); else g->app.PointerUp(x, y);
     return 1;
 }
-void FlowUI_TextInput(const char *u) { if (g && g->ready) g->app.TextInput(u); }
-void FlowUI_Key(int k) { if (g && g->ready) g->app.KeyDown((flowui::Key)k); }
-int FlowUI_Active(void) { return g && g->ready && (g->app.LauncherVisible() || g->app.DialogActive()); }
-int FlowUI_WantsKeyboard(void) { return g && g->ready && g->app.WantsKeyboard(); }
+void FlowUI_TextInput(const char *u) { FLOCK; if (g && g->ready) g->app.TextInput(u); }
+void FlowUI_Key(int k) { FLOCK; if (g && g->ready) g->app.KeyDown((flowui::Key)k); }
+int FlowUI_Active(void) { FLOCK; return g && g->ready && (g->app.LauncherVisible() || g->app.DialogActive()); }
+int FlowUI_WantsKeyboard(void) { FLOCK; return g && g->ready && g->app.WantsKeyboard(); }
 
 int FlowUI_TakeLaunch(int *online, char *name, int nameLen, char *host, int hostLen, int *port) {
+    FLOCK;
     if (!g || !g->hasLaunch) return 0;
     g->hasLaunch = false;
     if (online) *online = g->launch.online ? 1 : 0;
@@ -109,12 +116,17 @@ int FlowUI_TakeLaunch(int *online, char *name, int nameLen, char *host, int host
     if (port) *port = g->launch.port;
     return 1;
 }
-void FlowUI_Show(int v) { if (g && g->ready) { g->app.ShowLauncher(v != 0); if (v) g->app.SetStatus(""); } }
-void FlowUI_SetStatus(const char *s) { if (g && g->ready) g->app.SetStatus(s ? s : ""); }
+void FlowUI_Show(int v) { FLOCK; if (g && g->ready) { g->app.ShowLauncher(v != 0); if (v) g->app.SetStatus(""); } }
+void FlowUI_SetStatus(const char *s) { FLOCK; if (g && g->ready) g->app.SetStatus(s ? s : ""); }
 void FlowUI_ShowDialog(int id, int style, const char *t, const char *b, const char *b1, const char *b2) {
+    FLOCK;
     if (g && g->ready) g->app.ShowDialog(id, (flowui::DialogStyle)style, t ? t : "", b ? b : "", b1 ? b1 : "", b2 ? b2 : "");
 }
+void FlowUI_CloseDialog(void) { FLOCK; if (g && g->ready) g->app.CloseDialog(); }
+int FlowUI_IsReady(void) { FLOCK; return g && g->ready; }
+
 int FlowUI_TakeDialogResult(int *id, int *button, int *listIndex, char *text, int textLen) {
+    FLOCK;
     if (!g || !g->hasDialog) return 0;
     g->hasDialog = false;
     if (id) *id = g->dlgId;
