@@ -603,6 +603,81 @@ void CGame::InitialiseWhenRestarting()
     Menu_ApplyAudioSettings();
 }
 
+#ifdef GTASA_FLOWNET
+// Flow (Phase 2C): the network library tells us where the server wants the player, we report the player's on-foot state back.
+extern "C" {
+int FlowNetPollWorld(int *type, float *f4, int *i2);
+void FlowNetSetOnFoot(int lr, int ud, int keys, const float *pos3, const float *quat4, int health, int armour, int weapon, int special, const float *speed3);
+int FlowNetIsSpawned(void);
+}
+
+static void FlowBridgeProcess()
+{
+    CPlayerPed *ped = FindPlayerPed(-1);
+    if (!ped)
+        return;
+    CPad *pad = ped->GetPadFromPlayer();
+    int type = 0, i2[2] = {0, 0};
+    float f[4] = {0, 0, 0, 0};
+    while (FlowNetPollWorld(&type, f, i2))
+    {
+        switch (type)
+        {
+        case 1:  // spawn info: put the player at the spawn point
+            ped->Teleport(CVector(f[0], f[1], f[2]), false);
+            ped->SetHeading(f[3] * 0.017453292f);
+            break;
+        case 2:  // SetPlayerPos
+            ped->Teleport(CVector(f[0], f[1], f[2]), false);
+            break;
+        case 3:  // SetPlayerFacingAngle (degrees)
+            ped->SetHeading(f[0] * 0.017453292f);
+            break;
+        case 4:  // TogglePlayerControllable
+            if (pad)
+            {
+                if (i2[0])
+                    pad->EnableControlsPedCode();
+                else
+                    pad->DisableControlsPedCode();
+            }
+            break;
+        case 5:
+            ped->SetHealth(f[0]);
+            break;
+        case 6:
+            ped->SetArmour(f[0]);
+            break;
+        default:
+            break;
+        }
+    }
+    if (!FlowNetIsSpawned())
+        return;
+
+    // SA-MP keys: crouch 2, fire 4, sprint 8, jump 32. Analog: -128..128
+    int keys = 0, lr = 0, ud = 0;
+    if (pad)
+    {
+        lr = pad->GetPedWalkLeftRight();
+        ud = pad->GetPedWalkUpDown();
+        if (pad->GetDuck())
+            keys |= 2;
+        if (pad->GetSprint(0))
+            keys |= 8;
+        if (pad->GetJump())
+            keys |= 32;
+    }
+    const CVector &pos = ped->GetPosition();
+    const float posA[3] = {pos.x, pos.y, pos.z};
+    const float half = ped->GetHeading() * 0.5f;
+    const float quat[4] = {cosf(half), 0.0f, 0.0f, sinf(half)};  // w x y z: a turn around Z
+    const CVector &mv = ped->GetMoveSpeed();
+    const float speedA[3] = {mv.x, mv.y, mv.z};
+    FlowNetSetOnFoot(lr, ud, keys, posA, quat, (int)ped->GetHealth(), (int)ped->GetArmour(), (int)ped->m_nCurrentWeapon, 0, speedA);
+}
+#endif
+
 void CGame::Process()
 {
     uint32 millisecondTimer;
@@ -690,6 +765,9 @@ void CGame::Process()
         CUserDisplay::Process();
 
         CWorld::Process();
+#ifdef GTASA_FLOWNET
+        FlowBridgeProcess();
+#endif
 
         static int eOldMode = -1;
         int eMode = MobileSettings::Get(MS_Traffic);
