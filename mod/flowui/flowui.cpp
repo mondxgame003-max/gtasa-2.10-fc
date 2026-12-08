@@ -16,14 +16,14 @@ const float kColW = 440.f, kOnlineFull = 250.f, kRowH = 42.f, kListH = 126.f;
 enum { ID_SEG_OFF = 1, ID_SEG_ON, ID_NAME, ID_ADDR, ID_SAVE, ID_PLAY, ID_LANG, ID_ROW = 100, ID_DEL = 200,
        ID_DLG_B1 = 300, ID_DLG_B2, ID_DLG_FIELD, ID_DLG_ITEM = 400, ID_FOCUS_ANIM = 1000 };
 enum { S_OFFLINE, S_ONLINE, S_NAME, S_ADDR, S_SAVED, S_SAVE, S_PLAY, S_EMPTY, S_BADADDR, S_BADNAME, S_SUB, S_LANG,
-       S_NAMEPH, S_ADDRPH, S_OFFNOTE, S_COUNT };
+       S_NAMEPH, S_ADDRPH, S_OFFNOTE, S_CHECKING, S_UNREACH, S_COUNT };
 const char *kStr[S_COUNT][2] = {
     {"Offline", "ออฟไลน์"}, {"Online", "ออนไลน์"}, {"Player name", "ชื่อผู้เล่น"}, {"Server address", "ที่อยู่เซิร์ฟเวอร์"},
     {"Saved servers", "เซิร์ฟเวอร์ที่บันทึกไว้"}, {"Save", "บันทึก"}, {"PLAY", "เล่น"},
     {"No saved servers yet", "ยังไม่มีเซิร์ฟเวอร์ที่บันทึกไว้"}, {"Use the format IP:PORT", "รูปแบบต้องเป็น IP:PORT"},
     {"Name must be 3-24 letters, digits or _", "ชื่อต้องมี 3-24 ตัว ใช้ตัวอักษร ตัวเลข หรือ _"},
     {"SA-MP LAUNCHER", "ตัวเปิดเกม SA-MP"}, {"TH", "EN"}, {"Your name", "ชื่อของคุณ"}, {"127.0.0.1:7777", "127.0.0.1:7777"},
-    {"", ""}};
+    {"", ""}, {"Checking server...", "กำลังตรวจสอบเซิร์ฟเวอร์..."}, {"Server unreachable", "ติดต่อเซิร์ฟเวอร์ไม่ได้"}};
 
 float Clamp(float v, float a, float b) { return v < a ? a : (v > b ? b : v); }
 float Lerp(float a, float b, float t) { return a + (b - a) * t; }
@@ -209,6 +209,15 @@ void App::Update(float dt) {
     onlineH_.target = settings.online ? kOnlineFull : 0.f;
     float maxS = std::max(0.f, settings.saved.size() * kRowH - kListH);
     listScroll_.target = Clamp(listScroll_.target, 0.f, maxS);
+    if (addrF_.text != lastAddr_) { lastAddr_ = addrF_.text; queryT_ = 0; queryPending_ = true; info_ = ServerInfo(); }
+    if (queryPending_ && settings.online) {
+        queryT_ += dt;
+        std::string h; int p;
+        if (queryT_ > 0.6f) {
+            queryPending_ = false;
+            if (ParseAddress(addrF_.text, h, p)) { qHost_ = h; qPort_ = p; info_ = ServerInfo(); info_.state = 1; info_.host = h; info_.port = p; if (onQuery) onQuery(h, p); }
+        }
+    }
     lift_.time = 0.18f;
     lift_.target = (liftOn_ && focus_ != 0 && focusCy_ > 0) ? std::min(0.f, 0.30f * vh_ - focusCy_) : 0.f;
     lift_.Update(dt);
@@ -355,7 +364,7 @@ void App::DoPlay() {
 }
 
 void App::Click(int id) {
-    if (id == ID_SEG_OFF || id == ID_SEG_ON) { settings.online = id == ID_SEG_ON; if (!settings.online && focus_ == ID_ADDR) SetFocus(0); Save(); }
+    if (id == ID_SEG_OFF || id == ID_SEG_ON) { settings.online = id == ID_SEG_ON; if (settings.online) { queryPending_ = true; queryT_ = 0.5f; } if (!settings.online && focus_ == ID_ADDR) SetFocus(0); Save(); }
     else if (id == ID_LANG) { settings.lang = settings.lang == "th" ? "en" : "th"; Save(); }
     else if (id == ID_SAVE) DoSave();
     else if (id == ID_PLAY) DoPlay();
@@ -364,7 +373,7 @@ void App::Click(int id) {
         if (i < settings.saved.size()) { settings.saved.erase(settings.saved.begin() + i); Save(); }
     } else if (id >= ID_ROW && id < ID_ROW + 100) {
         size_t i = id - ID_ROW;
-        if (i < settings.saved.size()) { addrF_.text = settings.saved[i].address; addrF_.caret = addrF_.text.size(); }
+        if (i < settings.saved.size()) { addrF_.text = settings.saved[i].address; addrF_.caret = addrF_.text.size(); queryT_ = 0.55f; }
     } else if (id == ID_DLG_B1) DialogResult(1);
     else if (id == ID_DLG_B2) DialogResult(0);
     else if (id >= ID_DLG_ITEM) dlgSel_ = id - ID_DLG_ITEM;
@@ -465,7 +474,22 @@ void App::DrawLauncher(Renderer &r, float a) {
     { float e = E(0) * a, y = top + Y(0);
       float tw = r.TextWidth("FLOW", 56); r.Text("FLOW", x0 + (W - tw) / 2, y + 34, 56, A(kWhite, e));
       std::string sub = status_.empty() ? Tr(S_SUB) : status_;
-      float sw = r.TextWidth(sub, 15); r.Text(sub, x0 + (W - sw) / 2, y + 82, 17, A(kSub, e)); }
+      int st = (status_.empty() && settings.online) ? info_.state : 0;
+      if (st == 1) sub = Tr(S_CHECKING);
+      else if (st == 3) sub = Tr(S_UNREACH);
+      else if (st == 2) {
+          std::string tail = "   -   " + std::to_string(info_.players) + "/" + std::to_string(info_.maxPlayers) + "   -   " + std::to_string(info_.pingMs) + " ms";
+          std::string name = StripColors(info_.hostname);
+          while (!name.empty() && r.TextWidth(name + "..." + tail, 17) > W - 30) name.erase(PrevCp(name, name.size()));
+          sub = (name == StripColors(info_.hostname) ? name : name + "...") + tail;
+      }
+      float sw = r.TextWidth(sub, 17), dotW = st ? 18.f : 0.f, sx = x0 + (W - sw - dotW) / 2;
+      if (st) {  // status dot: solid = online, pulsing = checking, ring = unreachable
+          float pulse = st == 1 ? 0.35f + 0.35f * (0.5f + 0.5f * std::sin(blink_ * 5.f)) : 1.f;
+          if (st == 3) r.StrokeRect(sx, y + 82 - 5, 10, 10, 5, 1.5f, A(kSub, e));
+          else r.FillRect(sx, y + 82 - 5, 10, 10, 5, A(kWhite, e * pulse));
+      }
+      r.Text(sub, sx + dotW, y + 82, 17, A(st == 2 ? kWhite : kSub, e)); }
 
     { float e = E(0) * a; Rect rc{vw_ - 24 - 64, 24, 64, 36};
       r.FillRect(rc.x, rc.y, rc.w, rc.h, 18, A({1, 1, 1, 0.06f + 0.08f * Press(ID_LANG)}, e));

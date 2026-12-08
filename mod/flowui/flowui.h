@@ -6,6 +6,8 @@
 #include <string>
 #include <vector>
 
+#include "flowui_query.h"
+
 namespace flowui {
 
 struct Color { float r, g, b, a; };
@@ -65,6 +67,7 @@ public:
 
     void SetBackground(int tex) { bgTex_ = tex; }
     void SetStatus(const std::string &s) { status_ = s; }
+    void SetServerInfo(const ServerInfo &i) { if (i.host == qHost_ && i.port == qPort_) info_ = i; }  // answer of onQuery
     void SetKeyboardLift(bool on) { liftOn_ = on; }  // phones: raise the focused field above the on-screen keyboard
     void Resize(int pxW, int pxH);
     void Update(float dt);
@@ -89,6 +92,8 @@ public:
     std::function<void(const LaunchRequest &)> onPlay;
     // button: 1 = left, 0 = right (SA-MP convention); listIndex -1 when not a list
     std::function<void(int id, int button, int listIndex, const std::string &text)> onDialog;
+    // The address field settled on a valid IP:PORT (after a short pause): start a query, then call SetServerInfo.
+    std::function<void(const std::string &host, int port)> onQuery;
     Settings settings;
 
 private:
@@ -124,7 +129,11 @@ private:
     float introT_ = 0, errT_ = 0, blink_ = 0, shakeAddr_ = 0, shakeName_ = 0;
     Smooth launcherAlpha_, modePos_, onlineH_, listScroll_, dlgT_, lift_;
     bool liftOn_ = false;
-    float focusCy_ = -1;
+    float focusCy_ = -1, queryT_ = 0;
+    bool queryPending_ = false;
+    std::string lastAddr_, qHost_;
+    int qPort_ = 0;
+    ServerInfo info_;
     std::map<int, Smooth> press_;
     std::vector<Hit> hits_;
     TextField nameF_, addrF_, dlgF_;

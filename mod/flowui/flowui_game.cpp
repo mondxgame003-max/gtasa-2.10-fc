@@ -11,6 +11,7 @@
 #include "flow_assets.h"
 #include "flowui.h"
 #include "flowui_gles2.h"
+#include "flowui_query.h"
 #include "flowui_text.h"
 #include "png_mini.h"
 
@@ -19,6 +20,7 @@ struct Ctx {
     flowui::Font font;
     flowui::GLES2Renderer renderer;
     flowui::App app;
+    flowui::ServerQuery query;
     bool ready = false, hasLaunch = false, hasDialog = false;
     flowui::LaunchRequest launch;
     int dlgId = 0, dlgButton = 0, dlgIndex = -1;
@@ -51,6 +53,7 @@ void FlowUI_Init(const char *cfgPath) {
     if (flowui::DecodePng(flowui::kBgPng, flowui::kBgPngSize, w, h, px)) g->app.SetBackground(g->renderer.CreateTexture(px.data(), w, h));
     if (cfgPath) g->app.SetConfigPath(cfgPath);
     g->app.Load();
+    g->app.onQuery = [](const std::string &host, int port) { g->query.Start(host, port); };
     g->app.onPlay = [](const flowui::LaunchRequest &r) {
         g->launch = r; g->hasLaunch = true;
         if (!r.online) g->app.ShowLauncher(false);   // offline: straight into the game; online waits for the host (FlowUI_Show)
@@ -72,6 +75,7 @@ void FlowUI_Render(int pxW, int pxH) {
     g->last = now;
     g->pxW = pxW; g->pxH = pxH;
     g->app.Resize(pxW, pxH);
+    g->app.SetServerInfo(g->query.Get());
     g->app.Update(dt);
     g->renderer.SetTarget(pxW, pxH);
     g->renderer.BeginFrame();
