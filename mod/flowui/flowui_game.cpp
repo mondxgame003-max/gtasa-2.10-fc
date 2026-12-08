@@ -11,6 +11,7 @@
 #endif
 #include "flow_assets.h"
 #include "flowui.h"
+#include "flowui_chat.h"
 #include "flowui_gles2.h"
 #include "flowui_query.h"
 #include "flowui_text.h"
@@ -22,6 +23,9 @@ struct Ctx {
     flowui::GLES2Renderer renderer;
     flowui::App app;
     flowui::ServerQuery query;
+    flowui::ChatPanel chat;
+    bool hasChat = false;
+    std::string chatText;
     bool ready = false, hasLaunch = false, hasDialog = false;
     flowui::LaunchRequest launch;
     int dlgId = 0, dlgButton = 0, dlgIndex = -1;
@@ -66,6 +70,7 @@ void FlowUI_Init(const char *cfgPath) {
     g->app.onDialog = [](int id, int button, int index, const std::string &text) {
         g->dlgId = id; g->dlgButton = button; g->dlgIndex = index; g->dlgText = text; g->hasDialog = true;
     };
+    g->chat.onSend = [](const std::string &t) { g->chatText = t; g->hasChat = true; };
     g->last = std::chrono::steady_clock::now();
     g->ready = true;
 }
@@ -74,7 +79,9 @@ void FlowUI_Shutdown(void) { FLOCK; if (g) { g->renderer.Shutdown(); delete g; g
 
 void FlowUI_Render(int pxW, int pxH) {
     FLOCK;
-    if (!g || !g->ready || (!g->app.LauncherVisible() && !g->app.DialogActive() && !g->app.IsAnimating())) return;
+    if (!g || !g->ready) return;
+    bool appVis = g->app.LauncherVisible() || g->app.DialogActive() || g->app.IsAnimating(), chatVis = g->chat.Visible();
+    if (!appVis && !chatVis) return;
     std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
     float dt = std::chrono::duration<float>(now - g->last).count();
     g->last = now;
@@ -82,8 +89,12 @@ void FlowUI_Render(int pxW, int pxH) {
     g->app.Resize(pxW, pxH);
     g->app.SetServerInfo(g->query.Get());
     g->app.Update(dt);
+    g->chat.Resize(pxW, pxH);
+    g->chat.SetThai(g->app.settings.lang != "en");
+    g->chat.Update(dt);
     g->renderer.SetTarget(pxW, pxH);
     g->renderer.BeginFrame();
+    if (chatVis) g->chat.Draw(g->renderer);
     g->app.Draw(g->renderer);
     g->renderer.EndFrame();
 }
@@ -98,14 +109,22 @@ void FlowUI_SetKeyboardLift(int on) { FLOCK; if (g && g->ready) g->app.SetKeyboa
 
 int FlowUI_Pointer(int action, float x, float y) {
     FLOCK;
-    if (!g || !g->ready || !FlowUI_Active()) return 0;
-    if (action == 0) g->app.PointerDown(x, y); else if (action == 1) g->app.PointerMove(x, y); else g->app.PointerUp(x, y);
-    return 1;
+    if (!g || !g->ready) return 0;
+    if (g->app.LauncherVisible() || g->app.DialogActive()) {
+        if (action == 0) g->app.PointerDown(x, y); else if (action == 1) g->app.PointerMove(x, y); else g->app.PointerUp(x, y);
+        return 1;
+    }
+    return g->chat.Pointer(action, x, y) ? 1 : 0;
 }
-void FlowUI_TextInput(const char *u) { FLOCK; if (g && g->ready) g->app.TextInput(u); }
-void FlowUI_Key(int k) { FLOCK; if (g && g->ready) g->app.KeyDown((flowui::Key)k); }
-int FlowUI_Active(void) { FLOCK; return g && g->ready && (g->app.LauncherVisible() || g->app.DialogActive()); }
-int FlowUI_WantsKeyboard(void) { FLOCK; return g && g->ready && g->app.WantsKeyboard(); }
+int FlowUI_WantsPointer(float x, float y) {
+    FLOCK;
+    if (!g || !g->ready) return 0;
+    return g->app.LauncherVisible() || g->app.DialogActive() || g->chat.HitTest(x, y);
+}
+void FlowUI_TextInput(const char *u) { FLOCK; if (!g || !g->ready) return; if (g->app.LauncherVisible() || g->app.DialogActive()) g->app.TextInput(u); else g->chat.TextInput(u); }
+void FlowUI_Key(int k) { FLOCK; if (!g || !g->ready) return; if (g->app.LauncherVisible() || g->app.DialogActive()) g->app.KeyDown((flowui::Key)k); else g->chat.KeyDown((flowui::Key)k); }
+int FlowUI_Active(void) { FLOCK; return g && g->ready && (g->app.LauncherVisible() || g->app.DialogActive() || g->chat.InputOpen()); }
+int FlowUI_WantsKeyboard(void) { FLOCK; return g && g->ready && (g->app.WantsKeyboard() || g->chat.InputOpen()); }
 
 int FlowUI_TakeLaunch(int *online, char *name, int nameLen, char *host, int hostLen, int *port) {
     FLOCK;
@@ -121,6 +140,15 @@ void FlowUI_SetStatus(const char *s) { FLOCK; if (g && g->ready) g->app.SetStatu
 void FlowUI_ShowDialog(int id, int style, const char *t, const char *b, const char *b1, const char *b2) {
     FLOCK;
     if (g && g->ready) g->app.ShowDialog(id, (flowui::DialogStyle)style, t ? t : "", b ? b : "", b1 ? b1 : "", b2 ? b2 : "");
+}
+void FlowUI_ChatSetOnline(int on) { FLOCK; if (g && g->ready) g->chat.SetOnline(on != 0); }
+void FlowUI_ChatAdd(int kind, unsigned rgb, const char *name, const char *text) { FLOCK; if (g && g->ready) g->chat.Add(kind, rgb, name ? name : "", text ? text : ""); }
+int FlowUI_TakeChatSend(char *text, int textLen) {
+    FLOCK;
+    if (!g || !g->hasChat) return 0;
+    g->hasChat = false;
+    Copy(g->chatText, text, textLen);
+    return 1;
 }
 void FlowUI_CloseDialog(void) { FLOCK; if (g && g->ready) g->app.CloseDialog(); }
 int FlowUI_IsReady(void) { FLOCK; return g && g->ready; }
