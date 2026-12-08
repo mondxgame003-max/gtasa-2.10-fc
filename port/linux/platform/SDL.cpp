@@ -7,6 +7,8 @@
 #include "flowui_game.h"
 #ifdef GTASA_FLOWNET
 extern "C" void FlowNetStart(const char *dataDir);  // libflownet.so (mod/flownet)
+extern "C" int FlowNetPollDialog(int *id, int *style, char *title, int titleLen, char *body, int bodyLen, char *btn1, int btn1Len, char *btn2, int btn2Len);
+extern "C" void FlowNetSendDialogResponse(int id, int button, int listItem, const char *textUtf8);
 #endif
 #endif
 
@@ -57,8 +59,144 @@ void NVEventEGLUnmakeCurrent()
     SDL_GL_MakeCurrent(Window, NULL);
 }
 
+#ifdef GTASA_FLOWUI
+// In-game dialogs (mod/flowui + mod/flownet): the server's dialogs are drawn over the game at the end of every frame, and
+// while one is open it owns the touch screen and the keyboard.
+static bool FlowGameTried;
+static bool FlowGameKeyboard;
+static bool FlowGameFingerDown;
+static SDL_FingerID FlowGameFinger;
+
+static std::string FlowGameConfigPath()
+{
+#ifdef __ANDROID__
+    const char *ext = SDL_AndroidGetExternalStoragePath();
+    return std::string(ext ? ext : ".") + "/assets/SAMP/connect.cfg";
+#else
+    return "./assets/SAMP/connect.cfg";
+#endif
+}
+
+static void FlowGameFrame()
+{
+    bool ready = FlowUI_IsReady() != 0;
+#ifdef GTASA_FLOWNET
+    static char title[512], body[13000], b1[192], b2[192];
+    int id = 0, style = 0;
+    if (FlowNetPollDialog(&id, &style, title, sizeof title, body, sizeof body, b1, sizeof b1, b2, sizeof b2))
+    {
+        if (!ready && !FlowGameTried)
+        {
+            FlowGameTried = true;
+            FlowUI_Init(FlowGameConfigPath().c_str());
+#ifdef __ANDROID__
+            FlowUI_SetKeyboardLift(1);
+#endif
+            ready = FlowUI_IsReady() != 0;
+            fprintf(stderr, "FlowUI: in-game UI %s\n", ready ? "ready" : "failed to start");
+        }
+        if (ready)
+        {
+            if (id == -1)
+                FlowUI_CloseDialog();
+            else
+                FlowUI_ShowDialog(id, style, title, body, b1, b2);
+        }
+    }
+#endif
+    if (!ready)
+        return;
+    int dw = 0, dh = 0;
+    SDL_GL_GetDrawableSize(Window, &dw, &dh);
+    if (dw > 0 && dh > 0)
+        FlowUI_Render(dw, dh);
+#ifdef GTASA_FLOWNET
+    int rid = 0, button = 0, item = -1;
+    char text[256];
+    if (FlowUI_TakeDialogResult(&rid, &button, &item, text, sizeof text))
+        FlowNetSendDialogResponse(rid, button, item, text);
+#endif
+}
+
+// true when the dialog took the event (the game never sees it)
+static bool FlowGameEvent(const SDL_Event &e)
+{
+    if (!FlowUI_IsReady())
+        return false;
+    int dw = 0, dh = 0;
+    switch (e.type)
+    {
+    case SDL_FINGERDOWN:
+        if (!FlowUI_Active() || FlowGameFingerDown)
+            return FlowUI_Active() != 0;
+        SDL_GL_GetDrawableSize(Window, &dw, &dh);
+        FlowGameFingerDown = true;
+        FlowGameFinger = e.tfinger.fingerId;
+        FlowUI_Pointer(0, e.tfinger.x * dw, e.tfinger.y * dh);
+        return true;
+    case SDL_FINGERMOTION:
+    case SDL_FINGERUP:
+        if (FlowGameFingerDown && e.tfinger.fingerId == FlowGameFinger)
+        {
+            SDL_GL_GetDrawableSize(Window, &dw, &dh);
+            FlowUI_Pointer(e.type == SDL_FINGERUP ? 2 : 1, e.tfinger.x * dw, e.tfinger.y * dh);
+            if (e.type == SDL_FINGERUP)
+                FlowGameFingerDown = false;
+            return true;
+        }
+        return false;
+    case SDL_TEXTINPUT:
+        if (!FlowUI_Active())
+            return false;
+        FlowUI_TextInput(e.text.text);
+        return true;
+    case SDL_KEYDOWN:
+    case SDL_KEYUP:
+        if (!FlowUI_Active())
+            return false;
+        if (e.type == SDL_KEYDOWN)
+        {
+            switch (e.key.keysym.sym)
+            {
+            case SDLK_BACKSPACE: FlowUI_Key(FLOWUI_KEY_BACKSPACE); break;
+            case SDLK_DELETE: FlowUI_Key(FLOWUI_KEY_DELETE); break;
+            case SDLK_LEFT: FlowUI_Key(FLOWUI_KEY_LEFT); break;
+            case SDLK_RIGHT: FlowUI_Key(FLOWUI_KEY_RIGHT); break;
+            case SDLK_HOME: FlowUI_Key(FLOWUI_KEY_HOME); break;
+            case SDLK_END: FlowUI_Key(FLOWUI_KEY_END); break;
+            case SDLK_RETURN:
+            case SDLK_KP_ENTER: FlowUI_Key(FLOWUI_KEY_ENTER); break;
+            case SDLK_ESCAPE: FlowUI_Key(FLOWUI_KEY_ESCAPE); break;
+            case SDLK_TAB: FlowUI_Key(FLOWUI_KEY_TAB); break;
+            default: break;
+            }
+        }
+        return true;
+    default:
+        return false;
+    }
+}
+
+// the on-screen keyboard follows the focused text field of the dialog
+static void FlowGameKeyboardUpdate()
+{
+    bool want = FlowUI_IsReady() && FlowUI_WantsKeyboard();
+    if (want != FlowGameKeyboard)
+    {
+        FlowGameKeyboard = want;
+        if (want)
+            SDL_StartTextInput();
+        else
+            SDL_StopTextInput();
+    }
+}
+#endif
+
 void NVEventEGLSwapBuffers()
 {
+#ifdef GTASA_FLOWUI
+    FlowGameFrame();
+#endif
     SDL_GL_SwapWindow(Window);
 }
 
@@ -455,10 +593,17 @@ int32_t NVEventGetNextEvent(NVEvent *ev, int waitMSecs)
     }
 
     UpdateInputMode();
+#ifdef GTASA_FLOWUI
+    FlowGameKeyboardUpdate();
+#endif
 
     SDL_Event event;
     while (SDL_PollEvent(&event))
     {
+#ifdef GTASA_FLOWUI
+        if (FlowGameEvent(event))
+            continue;
+#endif
         switch (event.type)
         {
         case SDL_QUIT:
