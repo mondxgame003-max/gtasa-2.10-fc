@@ -5,6 +5,7 @@
 #ifdef GTASA_FLOWUI
 #include <string>
 #include "flowui_game.h"
+#include <set>
 #ifdef GTASA_FLOWNET
 extern "C" void FlowNetStart(const char *dataDir);  // libflownet.so (mod/flownet)
 extern "C" int FlowNetPollDialog(int *id, int *style, char *title, int titleLen, char *body, int bodyLen, char *btn1, int btn1Len, char *btn2, int btn2Len);
@@ -69,6 +70,9 @@ static bool FlowGameTried;
 static bool FlowGameKeyboard;
 static bool FlowGameFingerDown;
 static SDL_FingerID FlowGameFinger;
+static bool FlowGameSwallowText;   // the text event of the T key that opened the chat
+static bool FlowGameMouseDown;
+static std::set<SDL_Keycode> FlowGameKeysTaken;  // keys whose press the UI took: their release must not reach the game, any other release must (no stuck keys)
 
 static std::string FlowGameConfigPath()
 {
@@ -174,13 +178,69 @@ static bool FlowGameEvent(const SDL_Event &e)
         }
         return false;
     case SDL_TEXTINPUT:
+        if (FlowGameSwallowText)
+        {
+            FlowGameSwallowText = false;
+            return true;
+        }
         if (!FlowUI_Active())
             return false;
         FlowUI_TextInput(e.text.text);
         return true;
+#ifndef GTASA_TOUCH_SCREEN
+    // PC: the mouse drives the dialog / the chat box while they are open (the game's cursor lock is released, see UpdateInputMode)
+    case SDL_MOUSEBUTTONDOWN:
+    case SDL_MOUSEBUTTONUP:
+    case SDL_MOUSEMOTION:
+        if (e.type == SDL_MOUSEBUTTONDOWN ? e.button.which == SDL_TOUCH_MOUSEID : e.type == SDL_MOUSEBUTTONUP ? e.button.which == SDL_TOUCH_MOUSEID : e.motion.which == SDL_TOUCH_MOUSEID)
+            return false;
+        if (e.type == SDL_MOUSEBUTTONDOWN)
+        {
+            if (e.button.button != SDL_BUTTON_LEFT || !FlowUI_WantsPointer((float)e.button.x, (float)e.button.y))
+                return FlowUI_Active();
+            FlowGameMouseDown = true;
+            FlowUI_Pointer(0, (float)e.button.x, (float)e.button.y);
+            return true;
+        }
+        if (e.type == SDL_MOUSEBUTTONUP)
+        {
+            if (!FlowGameMouseDown || e.button.button != SDL_BUTTON_LEFT)
+                return FlowUI_Active();
+            FlowGameMouseDown = false;
+            FlowUI_Pointer(2, (float)e.button.x, (float)e.button.y);
+            return true;
+        }
+        if (FlowGameMouseDown)
+        {
+            FlowUI_Pointer(1, (float)e.motion.x, (float)e.motion.y);
+            return true;
+        }
+        return FlowUI_Active();
+    case SDL_MOUSEWHEEL:
+        return FlowUI_Active();
+#endif
     case SDL_KEYDOWN:
     case SDL_KEYUP:
+#ifndef GTASA_TOUCH_SCREEN
+        // T opens the message box (PC); the text event that follows must not type the letter
+        if (e.type == SDL_KEYDOWN && !FlowUI_Active() && !e.key.repeat && e.key.keysym.sym == SDLK_t &&
+            !(e.key.keysym.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI)) && FlowUI_ChatOpen())
+        {
+            FlowGameSwallowText = true;
+            FlowGameKeysTaken.insert(e.key.keysym.sym);
+            return true;
+        }
+#endif
+        if (e.type == SDL_KEYUP && FlowGameKeysTaken.erase(e.key.keysym.sym))
+        {
+            FlowGameSwallowText = false;  // no text event came (text input was off): do not eat the first typed letter
+            return true;
+        }
         if (!FlowUI_Active())
+            return false;
+        if (e.type == SDL_KEYDOWN)
+            FlowGameKeysTaken.insert(e.key.keysym.sym);
+        else
             return false;
         if (e.type == SDL_KEYDOWN)
         {
@@ -598,9 +658,14 @@ static void UpdateInputMode()
     }
 
     static bool relative;
-    if (PointerLocked != relative)
+#ifdef GTASA_FLOWUI
+    const bool lock = PointerLocked && !(FlowUI_IsReady() && FlowUI_Active());  // a dialog / the chat box needs the cursor
+#else
+    const bool lock = PointerLocked;
+#endif
+    if (lock != relative)
     {
-        relative = PointerLocked;
+        relative = lock;
         SDL_SetRelativeMouseMode(relative ? SDL_TRUE : SDL_FALSE);
     }
 }
