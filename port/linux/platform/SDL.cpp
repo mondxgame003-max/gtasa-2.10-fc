@@ -9,6 +9,9 @@
 extern "C" void FlowNetStart(const char *dataDir);  // libflownet.so (mod/flownet)
 extern "C" int FlowNetPollDialog(int *id, int *style, char *title, int titleLen, char *body, int bodyLen, char *btn1, int btn1Len, char *btn2, int btn2Len);
 extern "C" void FlowNetSendDialogResponse(int id, int button, int listItem, const char *textUtf8);
+extern "C" int FlowNetState(void);
+extern "C" int FlowNetPollChat(int *kind, unsigned *color, char *name, int nameLen, char *text, int textLen);
+extern "C" void FlowNetSendChat(const char *textUtf8);
 #endif
 #endif
 
@@ -81,6 +84,17 @@ static void FlowGameFrame()
 {
     bool ready = FlowUI_IsReady() != 0;
 #ifdef GTASA_FLOWNET
+    const bool inServer = FlowNetState() == 2;
+    if (!ready && !FlowGameTried && inServer)
+    {
+        FlowGameTried = true;
+        FlowUI_Init(FlowGameConfigPath().c_str());
+#ifdef __ANDROID__
+        FlowUI_SetKeyboardLift(1);
+#endif
+        ready = FlowUI_IsReady() != 0;
+        fprintf(stderr, "FlowUI: in-game UI %s\n", ready ? "ready" : "failed to start");
+    }
     static char title[512], body[13000], b1[192], b2[192];
     int id = 0, style = 0;
     if (FlowNetPollDialog(&id, &style, title, sizeof title, body, sizeof body, b1, sizeof b1, b2, sizeof b2))
@@ -106,6 +120,20 @@ static void FlowGameFrame()
 #endif
     if (!ready)
         return;
+#ifdef GTASA_FLOWNET
+    FlowUI_ChatSetOnline(inServer ? 1 : 0);
+    {
+        static char cname[128], ctext[1200];
+        int kind = 0;
+        unsigned color = 0;
+        for (int n = 0; n < 20 && FlowNetPollChat(&kind, &color, cname, sizeof cname, ctext, sizeof ctext); n++)
+            if (kind != 2)  // game text is only logged for now
+                FlowUI_ChatAdd(kind, color, cname, ctext);
+        char out[700];
+        while (FlowUI_TakeChatSend(out, sizeof out))
+            FlowNetSendChat(out);
+    }
+#endif
     int dw = 0, dh = 0;
     SDL_GL_GetDrawableSize(Window, &dw, &dh);
     if (dw > 0 && dh > 0)
@@ -127,9 +155,9 @@ static bool FlowGameEvent(const SDL_Event &e)
     switch (e.type)
     {
     case SDL_FINGERDOWN:
-        if (!FlowUI_Active() || FlowGameFingerDown)
-            return FlowUI_Active() != 0;
         SDL_GL_GetDrawableSize(Window, &dw, &dh);
+        if (FlowGameFingerDown || !FlowUI_WantsPointer(e.tfinger.x * dw, e.tfinger.y * dh))
+            return false;
         FlowGameFingerDown = true;
         FlowGameFinger = e.tfinger.fingerId;
         FlowUI_Pointer(0, e.tfinger.x * dw, e.tfinger.y * dh);
