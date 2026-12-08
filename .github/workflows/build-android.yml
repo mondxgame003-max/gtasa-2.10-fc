@@ -347,7 +347,7 @@ jobs:
             ${ROOT}/port/linux/platform/Input.cpp
             ${ROOT}/port/linux/platform/Stubs.cpp
             ${ROOT}/mod/flowui/flowui.cpp ${ROOT}/mod/flowui/flowui_text.cpp ${ROOT}/mod/flowui/flowui_gles2.cpp
-            ${ROOT}/mod/flowui/flowui_game.cpp ${ROOT}/mod/flowui/flowui_query.cpp ${ROOT}/mod/flowui/png_mini.cpp ${ROOT}/mod/flowui/flow_assets.cpp)
+            ${ROOT}/mod/flowui/flowui_game.cpp ${ROOT}/mod/flowui/flowui_query.cpp ${ROOT}/mod/flowui/flowui_chat.cpp ${ROOT}/mod/flowui/png_mini.cpp ${ROOT}/mod/flowui/flow_assets.cpp)
 
           target_include_directories(main PRIVATE
             ${ROOT}/mod/flowui ${ROOT}/src ${ROOT}/src/OSWrapper ${ROOT}/src/OSWrapper/OS_AND/BUILD/jnilibs
