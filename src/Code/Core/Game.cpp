@@ -643,10 +643,10 @@ static void FlowBridgeProcess()
             }
             break;
         case 5:
-            ped->SetHealth(f[0]);
+            ped->m_nHealth = f[0];
             break;
         case 6:
-            ped->SetArmour(f[0]);
+            ped->m_nArmour = f[0];
             break;
         default:
             break;
@@ -674,7 +674,7 @@ static void FlowBridgeProcess()
     const float quat[4] = {cosf(half), 0.0f, 0.0f, sinf(half)};  // w x y z: a turn around Z
     const CVector &mv = ped->GetMoveSpeed();
     const float speedA[3] = {mv.x, mv.y, mv.z};
-    FlowNetSetOnFoot(lr, ud, keys, posA, quat, (int)ped->GetHealth(), (int)ped->GetArmour(), (int)ped->m_nCurrentWeapon, 0, speedA);
+    FlowNetSetOnFoot(lr, ud, keys, posA, quat, (int)ped->GetHealth(), (int)ped->m_nArmour, (int)ped->m_nCurrentWeapon, 0, speedA);
 }
 #endif
 
