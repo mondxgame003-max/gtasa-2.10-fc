@@ -214,30 +214,55 @@ void CGame::FinalShutdown()
     CdStreamShutdown();
 }
 
+#ifdef GTASA_FLOWNET
+extern "C" {
+int FlowNetState(void);
+void FlowNetLog(const char *msg);
+}
+#endif
+
 bool CGame::Initialise(const char *pDatFile)
 {
+#ifdef GTASA_FLOWNET
+#define FLOW_STEP(msg)                \
+    do                                \
+    {                                 \
+        if (FlowNetState() != 0)      \
+            FlowNetLog(msg);          \
+    } while (0)
+#else
+#define FLOW_STEP(msg) ((void)0)
+#endif
+    FLOW_STEP("Initialise: Init1");
     Init1(pDatFile);
 
     CColAccel::startCache();
 
+    FLOW_STEP("Initialise: LoadLevel DEFAULT.DAT");
     CFileLoader::LoadLevel("DATA\\DEFAULT.DAT");
+    FLOW_STEP("Initialise: LoadLevel GTA.DAT");
     CFileLoader::LoadLevel(pDatFile);
 
     CColAccel::endCache();
 
+    FLOW_STEP("Initialise: Init2");
     Init2(pDatFile);
 
     LoadingScreen("Loading the Game", "Start script", NULL);
 
+    FLOW_STEP("Initialise: start script");
     CTheScripts::StartTestScript();
     skipFirstMissionSave = true;
     CTheScripts::Process();
     skipFirstMissionSave = false;
 
+    FLOW_STEP("Initialise: camera");
     TheCamera.Process();
 
+    FLOW_STEP("Initialise: Init3");
     Init3(pDatFile);
 
+    FLOW_STEP("Initialise: done");
     return true;
 }
 
