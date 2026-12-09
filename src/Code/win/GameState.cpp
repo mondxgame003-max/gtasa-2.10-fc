@@ -215,6 +215,10 @@ void DoGameState()
         }
 
         InitialiseGame();
+#ifdef GTASA_FLOWNET
+        if (FlowNetState() != 0)
+            FlowNetLog("InitialiseGame returned");
+#endif
 
         gGameState = GS_PLAYING_GAME;
         FrontEndMenuManager.m_MainMenu = false;
