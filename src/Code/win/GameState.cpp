@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include "../Core/dma.h"
 #include "../Core/Pad.h"
 #include "../Core/Timer.h"
@@ -21,7 +22,8 @@
 extern uint32 gGameState;
 #ifdef GTASA_FLOWNET
 extern "C" int FlowNetState(void);
-extern "C" int FlowNetWorldReady(void);  // libflownet: 0 idle, 1 connecting, 2 in the server, 3 ended
+extern "C" int FlowNetWorldReady(void);
+extern "C" void FlowNetLog(const char *);  // libflownet: 0 idle, 1 connecting, 2 in the server, 3 ended
 #endif
 extern int32 startupDeactivate;
 extern RwBool RwInitialized;
@@ -56,6 +58,19 @@ void DoGameState()
     bool InitInMovie;
     bool InitIsDone;
 
+#ifdef GTASA_FLOWNET
+    if (FlowNetState() != 0)
+    {
+        static int flowLastState = -1;
+        if ((int)gGameState != flowLastState)
+        {
+            flowLastState = (int)gGameState;
+            char b[48];
+            snprintf(b, sizeof b, "game state %d", flowLastState);
+            FlowNetLog(b);
+        }
+    }
+#endif
     switch (gGameState)
     {
     case GS_START_UP:
@@ -139,6 +154,7 @@ void DoGameState()
                 if (!flowSplash)
                 {
                     flowSplash = true;
+                    FlowNetLog("waiting for the login before the world loads");
                     CLoadingScreen::DoPCScreenChange(0, 0);
                 }
                 else
@@ -146,6 +162,7 @@ void DoGameState()
                 OS_ThreadSleep(16);
                 break;
             }
+            FlowNetLog("login done: loading the world");
             gGameState = GS_INIT_PLAYING_GAME;
             break;
         }
