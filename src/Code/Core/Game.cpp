@@ -683,13 +683,34 @@ static void FlowBridgeProcess()
 
 // Online mode: once the server spawned us the single-player world is switched off (no scripts, no traffic, no pedestrians,
 // no police). The server owns the world; other players and vehicles come from it.
+// The server's spawn can arrive while the world is still loading. Only switch the single-player world off once there is a player,
+// no cutscene and a few seconds of play: the game's own script creates the player and ends the intro, stopping it earlier hangs the load.
+static bool sFlowOnlineReady = false;
 static bool FlowOnlineNow()
 {
-    return FlowNetIsSpawned() != 0;
+    return sFlowOnlineReady;
+}
+
+// once per frame (from FlowOnlineKeep)
+static void FlowOnlineUpdate()
+{
+    static int playingFrames = 0;
+    if (!FlowNetIsSpawned())
+    {
+        sFlowOnlineReady = false;
+        return;
+    }
+    if (sFlowOnlineReady)
+        return;
+    if (CCutsceneMgr::IsCutsceneRunning())
+        CCutsceneMgr::SkipCutscene();  // the single-player intro has no place in an online game
+    else if (FindPlayerPed(-1) && ++playingFrames >= 180)
+        sFlowOnlineReady = true;
 }
 
 static void FlowOnlineKeep()
 {
+    FlowOnlineUpdate();
     static bool wasOnline = false;
     const bool online = FlowOnlineNow();
     if (online && !wasOnline)
