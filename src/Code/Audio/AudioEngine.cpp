@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include "AudioEngine.h"
 #include "PC/GameAudioEvents.h"
 #include "PC/SoundBankSlots.h"
@@ -115,6 +116,13 @@ void SetPostLoadingTimer(int Time)
     PostLoadingTimer = OS_TimeMS() + Time;
 }
 
+#ifdef GTASA_FLOWNET
+extern "C" {
+int FlowNetState(void);
+void FlowNetLog(const char *msg);
+}
+#endif
+
 void CAudioEngine::InitialisePostLoading()
 {
     m_FrontendAudioEntity.AddAudioEvent(AUDIO_EVENT_FRONTEND_LOADING_TUNE_STOP, 0.0f, 1.0f);
@@ -126,6 +134,12 @@ void CAudioEngine::InitialisePostLoading()
     m_pGlobalWeaponAudioEntity->Initialise();
 
     int lastPump = OS_TimeMS();
+#ifdef GTASA_FLOWNET
+    const int flowWaitStart = OS_TimeMS();
+    int flowIter = 0;
+    if (FlowNetState() != 0)
+        FlowNetLog("audio: waiting for the sound banks");
+#endif
 
     while (!(AEAudioHardware.IsSoundBankLoaded(SND_BANK_GENRL_COLLISIONS, SND_BANK_SLOT_COLLISIONS) &&
              AEAudioHardware.IsSoundBankLoaded(SND_BANK_GENRL_BULLET_HITS, SND_BANK_SLOT_BULLET_HITS) &&
@@ -142,7 +156,39 @@ void CAudioEngine::InitialisePostLoading()
     {
         OS_ThreadSleep(20000);
         AEAudioHardware.Service();
+#ifdef GTASA_FLOWNET
+        if (FlowNetState() != 0)
+        {
+            if ((++flowIter % 50) == 1)
+            {
+                char b[200];
+                snprintf(b, sizeof b, "audio: banks loaded mask %d%d%d%d%d%d%d%d%d%d%d (after %d ms)",
+                         AEAudioHardware.IsSoundBankLoaded(SND_BANK_GENRL_COLLISIONS, SND_BANK_SLOT_COLLISIONS),
+                         AEAudioHardware.IsSoundBankLoaded(SND_BANK_GENRL_BULLET_HITS, SND_BANK_SLOT_BULLET_HITS),
+                         AEAudioHardware.IsSoundBankLoaded(SND_BANK_GENRL_VEHICLE_GEN, SND_BANK_SLOT_VEHICLE_GEN),
+                         AEAudioHardware.IsSoundBankLoaded(SND_BANK_FEET_GENERIC, SND_BANK_SLOT_FOOTSTEPS_GENERIC),
+                         AEAudioHardware.IsSoundBankLoaded(SND_BANK_GENRL_FRONTEND_GAME, SND_BANK_SLOT_FRONTEND_GAME),
+                         AEAudioHardware.IsSoundBankLoaded(SND_BANK_GENRL_EXPLOSIONS, SND_BANK_SLOT_EXPLOSIONS),
+                         AEAudioHardware.IsSoundBankLoaded(SND_BANK_GENRL_WEAPONS, SND_BANK_SLOT_WEAPON_GEN),
+                         AEAudioHardware.IsSoundBankLoaded(SND_BANK_GENRL_DOORS, SND_BANK_SLOT_DOORS),
+                         AEAudioHardware.IsSoundBankLoaded(SND_BANK_GENRL_RAIN, SND_BANK_SLOT_WEATHER),
+                         AEAudioHardware.IsSoundBankLoaded(SND_BANK_GENRL_HORN, SND_BANK_SLOT_HORN_AND_SIREN),
+                         AEAudioHardware.IsSoundBankLoaded(SND_BANK_GENRL_SWIMMING, SND_BANK_SLOT_SWIMMING),
+                         OS_TimeMS() - flowWaitStart);
+                FlowNetLog(b);
+            }
+            if (OS_TimeMS() - flowWaitStart > 15000)  // online run: never hang the start on the sound banks, go on without them
+            {
+                FlowNetLog("audio: sound banks not loaded after 15 s, going on without them");
+                break;
+            }
+        }
+#endif
     }
+#ifdef GTASA_FLOWNET
+    if (FlowNetState() != 0)
+        FlowNetLog("audio: done");
+#endif
 }
 
 void CAudioEngine::Reset()
