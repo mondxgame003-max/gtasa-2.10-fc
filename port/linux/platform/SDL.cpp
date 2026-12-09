@@ -88,11 +88,14 @@ static void FlowGameFrame()
 {
     bool ready = FlowUI_IsReady() != 0;
 #ifdef GTASA_FLOWNET
-    const bool inServer = FlowNetState() == 2;
-    if (!ready && !FlowGameTried && inServer)
+    const int netState = FlowNetState();
+    const bool inServer = netState == 2;
+    const bool netRun = netState == 1 || netState == 2;  // PLAY online: connecting or in the server
+    if (!ready && !FlowGameTried && netRun)
     {
         FlowGameTried = true;
         FlowUI_Init(FlowGameConfigPath().c_str());
+        FlowUI_Show(0);  // a fresh in-game UI starts with the launcher page up: hide it, only the dialogs / chat belong in the game
 #ifdef __ANDROID__
         FlowUI_SetKeyboardLift(1);
 #endif
@@ -107,6 +110,7 @@ static void FlowGameFrame()
         {
             FlowGameTried = true;
             FlowUI_Init(FlowGameConfigPath().c_str());
+            FlowUI_Show(0);
 #ifdef __ANDROID__
             FlowUI_SetKeyboardLift(1);
 #endif
@@ -125,8 +129,20 @@ static void FlowGameFrame()
     if (!ready)
         return;
 #ifdef GTASA_FLOWNET
-    FlowUI_ChatSetOnline(inServer ? 1 : 0);
+    FlowUI_ChatSetOnline(netRun ? 1 : 0);
     {
+        // the first lines of the chat while joining (like a SA-MP client)
+        static bool saidConnecting, saidJoined;
+        if (netRun && !saidConnecting)
+        {
+            saidConnecting = true;
+            FlowUI_ChatAdd(1, 0xFFFFFF, "", "Connecting to SA-MP Server...");
+        }
+        if (inServer && !saidJoined)
+        {
+            saidJoined = true;
+            FlowUI_ChatAdd(1, 0xFFFFFF, "", "Connected. Joining the game...");
+        }
         static char cname[128], ctext[1200];
         int kind = 0;
         unsigned color = 0;
