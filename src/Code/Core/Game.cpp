@@ -610,6 +610,7 @@ int FlowNetPollWorld(int *type, float *f4, int *i2);
 void FlowNetSetOnFoot(int lr, int ud, int keys, const float *pos3, const float *quat4, int health, int armour, int weapon, int special, const float *speed3);
 int FlowNetIsSpawned(void);
 int FlowNetState(void);
+void FlowNetLog(const char *msg);
 }
 
 static void FlowBridgeProcess()
@@ -695,6 +696,12 @@ static bool FlowOnlineNow()
 static void FlowOnlineUpdate()
 {
     static int playingFrames = 0;
+    static bool saidProcess = false, saidPlayer = false, saidCutscene = false;
+    if (FlowNetState() != 0 && !saidProcess)
+    {
+        saidProcess = true;
+        FlowNetLog("the world is running (CGame::Process)");
+    }
     if (!FlowNetIsSpawned())
     {
         sFlowOnlineReady = false;
@@ -702,10 +709,24 @@ static void FlowOnlineUpdate()
     }
     if (sFlowOnlineReady)
         return;
+    if (!saidPlayer && FindPlayerPed(-1))
+    {
+        saidPlayer = true;
+        FlowNetLog("the player exists");
+    }
     if (CCutsceneMgr::IsCutsceneRunning())
-        CCutsceneMgr::SkipCutscene();  // the single-player intro has no place in an online game
+    {
+        if (!saidCutscene)
+        {
+            saidCutscene = true;
+            FlowNetLog("an intro cutscene is running (skip it with the on-screen button); the online mode starts after it");
+        }
+    }
     else if (FindPlayerPed(-1) && ++playingFrames >= 180)
+    {
         sFlowOnlineReady = true;
+        FlowNetLog("online mode on: single-player world switched off");
+    }
 }
 
 static void FlowOnlineKeep()
