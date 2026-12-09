@@ -1,5 +1,7 @@
 #include "flowui.h"
 
+static float gDlgTopY = 0.f;  // top of the dialog as last drawn: the keyboard lift must not push it off the screen
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -221,6 +223,8 @@ void App::Update(float dt) {
     }
     lift_.time = 0.18f;
     lift_.target = (liftOn_ && focus_ != 0 && focusCy_ > 0) ? std::min(0.f, 0.30f * vh_ - focusCy_) : 0.f;
+    if (dlgActive_ && !dlgClosing_)
+        lift_.target = std::max(lift_.target, std::min(0.f, 12.f - gDlgTopY));  // keep the dialog's title on screen
     lift_.Update(dt);
     launcherAlpha_.Update(dt); modePos_.Update(dt); onlineH_.Update(dt); listScroll_.Update(dt);
     dlgT_.target = (dlgActive_ && !dlgClosing_) ? 1.f : 0.f;
@@ -569,6 +573,7 @@ void App::DrawDialog(Renderer &r) {
     float contentH = list ? vis * kRowH + (dlgHeader_.empty() ? 0 : 30) + 28
                           : lines.size() * 26.f + 28 + ((dlgStyle_ == DLG_INPUT || dlgStyle_ == DLG_PASSWORD) ? 48 + 12 : 0);
     float H = 56 + contentH + 76, x = (vw_ - W) / 2, y = (vh_ - H) / 2 + (1 - a) * 24;
+    gDlgTopY = y - lift_.cur;  // un-lifted top
     r.SetOffset(0, 0);
     r.FillRect(0, 0, vw_, vh_, 0, {0, 0, 0, 0.58f * a});
     r.SetOffset(0, lift_.cur);
