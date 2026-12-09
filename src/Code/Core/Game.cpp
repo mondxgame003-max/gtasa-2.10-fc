@@ -609,6 +609,7 @@ extern "C" {
 int FlowNetPollWorld(int *type, float *f4, int *i2);
 void FlowNetSetOnFoot(int lr, int ud, int keys, const float *pos3, const float *quat4, int health, int armour, int weapon, int special, const float *speed3);
 int FlowNetIsSpawned(void);
+int FlowNetState(void);
 }
 
 static void FlowBridgeProcess()
@@ -624,8 +625,11 @@ static void FlowBridgeProcess()
         switch (type)
         {
         case 1:  // spawn info: put the player at the spawn point
-            ped->Teleport(CVector(f[0], f[1], f[2]), false);
-            ped->SetHeading(f[3] * 0.017453292f);
+            if (f[0] != 0.0f || f[1] != 0.0f || f[2] != 0.0f)  // 0 0 0: the gamemode moves us itself after the spawn
+            {
+                ped->Teleport(CVector(f[0], f[1], f[2]), false);
+                ped->SetHeading(f[3] * 0.017453292f);
+            }
             break;
         case 2:  // SetPlayerPos
             ped->Teleport(CVector(f[0], f[1], f[2]), false);
@@ -695,7 +699,14 @@ static void FlowOnlineKeep()
     }
     wasOnline = online;
     if (!online)
+    {
+        if (FlowNetState() != 0)  // joining: an empty street behind the login, the single-player intro keeps running until the spawn
+        {
+            CPopulation::PedDensityMultiplier = 0.0f;
+            CCarCtrl::CarDensityMultiplier = 0.0f;
+        }
         return;
+    }
     CPopulation::PedDensityMultiplier = 0.0f;
     CPopulation::m_bDontCreateRandomCops = true;
     CPopulation::m_bDontCreateRandomGangMembers = true;
