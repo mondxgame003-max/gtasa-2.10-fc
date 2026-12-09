@@ -19,6 +19,9 @@
 
 // defined in osw.cpp (no header of theirs is known)
 extern uint32 gGameState;
+#ifdef GTASA_FLOWNET
+extern "C" int FlowNetState(void);  // libflownet: 0 idle, 1 connecting, 2 in the server, 3 ended
+#endif
 extern int32 startupDeactivate;
 extern RwBool RwInitialized;
 extern int32 WasForegroundApp;
@@ -125,6 +128,13 @@ void DoGameState()
 
     case GS_INIT_FRONTEND:
     {
+#ifdef GTASA_FLOWNET
+        if (FlowNetState() != 0)  // PLAY online on the Flow launcher: straight into a new game, no title menu
+        {
+            gGameState = GS_INIT_PLAYING_GAME;
+            break;
+        }
+#endif
         needsDownload = NeedsAmazonDownload();
 
         if (!needsDownload)
