@@ -465,6 +465,17 @@ float CAEMP3BankLoader::GetSoundHeadroom(UInt16 SoundID, Int16 BankSlotID)
     if (!m_bInitialised)
         return 0.0f;
 
+#ifdef GTASA_FLOWNET
+    // Banks may not be loaded (online start skips the menu): bad slot/sound -> no headroom, no crash
+    if (BankSlotID < 0 || (unsigned int)BankSlotID >= bankSlots.n())
+        return 0.0f;
+    {
+        unsigned int idx = bankSlots[BankSlotID].singleSound == SoundID ? 0 : SoundID;
+        if (idx >= bankSlots[BankSlotID].sounds.n())
+            return 0.0f;
+    }
+#endif
+
     return bankSlots[BankSlotID].sounds[bankSlots[BankSlotID].singleSound == SoundID ? 0 : SoundID].info.Headroom /
            100.0f;
 }
