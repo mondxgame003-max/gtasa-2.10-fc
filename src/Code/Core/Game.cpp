@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include "Game.h"
 #include "fileMgr.h"
 #include "FileLoader.h"
@@ -648,6 +649,13 @@ static void FlowBridgeProcess()
     float f[4] = {0, 0, 0, 0};
     while (FlowNetPollWorld(&type, f, i2))
     {
+        static int flowEvLogged = 0;
+        if (flowEvLogged++ < 40)
+        {
+            char b[120];
+            snprintf(b, sizeof b, "event %d: %.1f %.1f %.1f %.1f / %d", type, f[0], f[1], f[2], f[3], i2[0]);
+            FlowNetLog(b);
+        }
         switch (type)
         {
         case 1:  // spawn info: put the player at the spawn point
@@ -704,6 +712,12 @@ static void FlowBridgeProcess()
     const float quat[4] = {cosf(half), 0.0f, 0.0f, sinf(half)};  // w x y z: a turn around Z
     const CVector &mv = ped->GetMoveSpeed();
     const float speedA[3] = {mv.x, mv.y, mv.z};
+    static bool flowSaidSync = false;
+    if (!flowSaidSync)
+    {
+        flowSaidSync = true;
+        FlowNetLog("first on-foot state handed to the network");
+    }
     FlowNetSetOnFoot(lr, ud, keys, posA, quat, (int)ped->GetHealth(), (int)ped->m_nArmour, (int)ped->m_nCurrentWeapon, 0, speedA);
 }
 
@@ -722,6 +736,14 @@ static void FlowOnlineUpdate()
 {
     static int playingFrames = 0;
     static bool saidProcess = false, saidPlayer = false, saidCutscene = false;
+    static int beat = 0;
+    if (FlowNetState() != 0 && FlowNetIsSpawned() && FindPlayerPed(-1) && (++beat % 90) == 1)
+    {
+        CPlayerPed *hp = FindPlayerPed(-1);
+        char hb[140];
+        snprintf(hb, sizeof hb, "frame %d: pos %.1f %.1f %.1f health %.0f", beat, hp->GetPosition().x, hp->GetPosition().y, hp->GetPosition().z, hp->GetHealth());
+        FlowNetLog(hb);
+    }
     if (FlowNetState() != 0 && !saidProcess)
     {
         saidProcess = true;
